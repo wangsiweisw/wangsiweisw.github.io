@@ -276,6 +276,9 @@ export function rangeStat(series: Map<string, (MemberDay | null)[]>[], days: str
   };
 }
 
+/** Whether models' snow totals (medians, cm) are too far apart to speak of one amount: over 3 cm and twofold. */
+export const amountsSplit = (cm: number[]) => cm.length > 1 && Math.max(...cm) - Math.min(...cm) > 3 && Math.max(...cm) > 2 * Math.min(...cm);
+
 export type ClimRange = { years: number; pAnyRain: number; pAnySnow: number; rainDays: number; snowDays: number; hi: number; lo: number };
 
 /** The same dates in each past year: how many had rain or snow, and how warm. `daily` may hold many years' windows. */
