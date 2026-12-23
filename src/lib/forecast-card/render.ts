@@ -1,7 +1,7 @@
 // Draws the forecast card as one self-contained SVG string. The same SVG is shown on the page and rasterized for
 // "Save image", so the two always match. SVG has no text wrapping, so lines are broken here with a measuring function.
 import type { CardData, Lang } from './fetch';
-import { LEADS, daysBetween, type DayStat } from './stats';
+import { LEADS, SNOW_CM, daysBetween, type DayStat } from './stats';
 import { T, dayLabel, md, seasonLabel, verdict, weekday } from './text';
 import { addDays } from './stats';
 
@@ -154,20 +154,25 @@ export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measu
     ]);
   }
 
+  /** Weekday and date over each day's column; the picked days stand out. */
+  const dayHeader = (x: number, lab: number, cw: number) => {
+    d.days.forEach((day, i) => {
+      const cx = x + lab + cw * (i + 0.5);
+      const pick = inRange(day);
+      const o = { fill: pick ? C.accent : C.muted, weight: pick ? 700 : 400, anchor: 'middle' };
+      text(cx, y + 10, weekday(day, lang).replace('周', ''), 10, o);
+      text(cx, y + 23, md(day, 'zh'), 9.5, o);
+    });
+    y += 32;
+  };
+
   // chance strip: one row per model, plus normal
   const strip = (title: string, sub: string, field: 'pRain' | 'pSnow', climField: 'pRain' | 'pSnow') =>
     panel(title, sub, (x) => {
       const lab = 74;
       const cw = (INNER - lab) / d.days.length;
       const rowh = 28;
-      d.days.forEach((day, i) => {
-        const cx = x + lab + cw * (i + 0.5);
-        const pick = inRange(day);
-        const o = { fill: pick ? C.accent : C.muted, weight: pick ? 700 : 400, anchor: 'middle' };
-        text(cx, y + 10, weekday(day, lang).replace('周', ''), 10, o);
-        text(cx, y + 23, md(day, 'zh'), 9.5, o);
-      });
-      y += 32;
+      dayHeader(x, lab, cw);
       const rows: { name: string; org: string; vals: (number | null)[]; normal?: boolean }[] = d.models.map((m) => ({
         name: m.name,
         org: m.org[lang],
@@ -200,6 +205,50 @@ export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measu
   const members = Math.max(...d.days.map((day) => d.pooled[day]?.n ?? 0));
   strip(L.stripTitle, climNote ?? L.stripSub(members), 'pRain', 'pRain');
   if (snowy) strip(L.snowTitle, L.snowSub, 'pSnow', 'pSnow');
+
+  // how much snow: the picked days' total, then each day's median (bar) and 10–90% range (line)
+  const amounts = d.days.map((day) => d.pooled[day]?.snow);
+  if (d.range && Math.max(...amounts.map((a) => a?.[2] ?? 0)) >= SNOW_CM) {
+    const unit = units === 'F' ? (zh ? '英寸' : 'in') : zh ? '厘米' : 'cm';
+    const depth = (cm: number) => (units === 'F' ? cm / 2.54 : cm);
+    const whole = (cm: number) => `${Math.round(depth(cm))}`;
+    // a decimal only where it says something: small amounts
+    const fine = (cm: number) => (depth(cm) < 9.95 ? `${r1(depth(cm))}` : whole(cm));
+    const [p10, p50, p90] = d.range.snowTotal;
+    const when = d.from === d.to ? dayLabel(d.from, lang) : L.rangeLabel(d.from, d.to);
+    panel(L.amountTitle(unit), L.amountSub, (x) => {
+      const total = p90 < SNOW_CM ? L.amountNone(when) : p50 < SNOW_CM ? L.amountLittle(when, fine(p90), unit) : L.amountTotal(when, fine(p50), fine(p10), fine(p90), unit);
+      para(x, total, 13, 19, INNER, { weight: 700, fill: C.accent });
+      if (p90 >= SNOW_CM) {
+        const each = d.models.filter((m) => m.range).map((m) => `${m.name} ${fine(m.range!.snowTotal[1])}`);
+        para(x, `${L.amountModels}${zh ? '：' : ': '}${each.join(' · ')}`, 11, 17, INNER, { fill: C.muted });
+      }
+      y += 10;
+      const lab = 74;
+      const cw = (INNER - lab) / d.days.length;
+      dayHeader(x, lab, cw);
+      const H = 72;
+      const base = y + H;
+      const max = Math.max(...amounts.map((a) => a?.[2] ?? 0));
+      const h = (cm: number) => (cm / max) * (H - 4);
+      amounts.forEach((a, i) => {
+        const cx = x + lab + cw * (i + 0.5);
+        const pick = inRange(d.days[i]);
+        if (a && a[2] > 0) {
+          const op = pick ? 1 : 0.55;
+          if (a[1] > 0) out.push(`<rect x="${r1(cx - 7)}" y="${r1(base - h(a[1]))}" width="14" height="${r1(h(a[1]))}" rx="2" fill="${RAMP[4]}" opacity="${op}"/>`);
+          out.push(`<line x1="${r1(cx)}" x2="${r1(cx)}" y1="${r1(base - h(a[2]))}" y2="${r1(base - h(a[0]))}" stroke="${RAMP[10]}" stroke-width="1.6" stroke-linecap="round" opacity="${op}"/>`);
+        }
+        text(cx, base + 15, a ? fine(a[1]) : '–', 10.5, { anchor: 'middle', weight: 700, fill: pick ? C.accent : C.fg });
+        const span = a ? (whole(a[0]) === whole(a[2]) ? whole(a[0]) : `${whole(a[0])}–${whole(a[2])}`) : '';
+        text(cx, base + 29, span, 9, { anchor: 'middle', fill: C.muted });
+      });
+      out.push(`<line x1="${x + lab}" x2="${x + INNER}" y1="${base}" y2="${base}" stroke="${C.muted}" stroke-width="0.8"/>`);
+      text(x, base + 15, L.amountRows[0], 10.5, { weight: 700 });
+      text(x, base + 29, L.amountRows[1], 9.5, { fill: C.muted });
+      y = base + 34;
+    });
+  }
 
   // highs and lows: median of everything, normal high as a tick
   panel(`${L.tempTitle} (°${units})`, L.tempSub, (x) => {

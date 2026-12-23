@@ -9,9 +9,9 @@ export type MemberDay = { p: number; r: number; sn: number; tx: number; tn: numb
 
 /**
  * A day across an ensemble (or several): chances in % of rain (≥1 mm), heavy rain (≥10 mm), snow (≥1 cm) and of
- * any precipitation (≥1 mm of rain or snow's water), plus temperature percentiles [p10, p50, p90] in °C.
+ * any precipitation (≥1 mm of rain or snow's water), plus [p10, p50, p90] of new snow in cm and of temperatures in °C.
  */
-export type DayStat = { n: number; pRain: number; pHeavy: number; pSnow: number; pWet: number; hi: [number, number, number]; lo: [number, number, number] };
+export type DayStat = { n: number; pRain: number; pHeavy: number; pSnow: number; pWet: number; snow: [number, number, number]; hi: [number, number, number]; lo: [number, number, number] };
 
 /** What the same calendar days have been like over past years. */
 export type ClimStat = { n: number; pRain: number; pHeavy: number; pSnow: number; pWet: number; hi: number; lo: number };
@@ -83,6 +83,7 @@ export function memberDays(h: Hourly): Map<string, MemberDay[]> {
 export function summarize(members: MemberDay[]): DayStat {
   const hi = members.map((m) => m.tx).sort((a, b) => a - b);
   const lo = members.map((m) => m.tn).sort((a, b) => a - b);
+  const snow = members.map((m) => m.sn).sort((a, b) => a - b);
   const q = (s: number[]) => [quantile(s, 0.1), quantile(s, 0.5), quantile(s, 0.9)] as [number, number, number];
   return {
     n: members.length,
@@ -90,6 +91,7 @@ export function summarize(members: MemberDay[]): DayStat {
     pHeavy: pct(members.filter((m) => m.r >= HEAVY_MM).length, members.length),
     pSnow: pct(members.filter((m) => m.sn >= SNOW_CM).length, members.length),
     pWet: pct(members.filter((m) => m.p >= WET_MM).length, members.length),
+    snow: q(snow),
     hi: q(hi),
     lo: q(lo),
   };
@@ -235,11 +237,13 @@ export type RangeStat = {
   /** number of rainy days and of snowy days: [p25, p50, p75]. */
   rainDays: [number, number, number];
   snowDays: [number, number, number];
+  /** new snow over the whole range, cm: [p10, p50, p90] of each member's own total. */
+  snowTotal: [number, number, number];
 };
 
 /** Range stats pooled over models; members missing any day of the range are left out. */
 export function rangeStat(series: Map<string, (MemberDay | null)[]>[], days: string[]): RangeStat | null {
-  const rows: { rain: number; snow: number; wet: number }[] = [];
+  const rows: { rain: number; snow: number; wet: number; cm: number }[] = [];
   for (const s of series) {
     const perDay = days.map((d) => s.get(d));
     if (perDay.some((x) => !x)) continue;
@@ -251,10 +255,12 @@ export function rangeStat(series: Map<string, (MemberDay | null)[]>[], days: str
         rain: m.filter((x) => x!.r >= RAIN_MM).length,
         snow: m.filter((x) => x!.sn >= SNOW_CM).length,
         wet: m.filter((x) => x!.p >= WET_MM).length,
+        cm: m.reduce((a, x) => a + x!.sn, 0),
       });
     }
   }
   if (!rows.length) return null;
+  const cm = rows.map((r) => r.cm).sort((a, b) => a - b);
   const q3 = (xs: number[]) => {
     const s = [...xs].sort((a, b) => a - b);
     return [quantile(s, 0.25), quantile(s, 0.5), quantile(s, 0.75)] as [number, number, number];
@@ -266,6 +272,7 @@ export function rangeStat(series: Map<string, (MemberDay | null)[]>[], days: str
     pAnyWet: pct(rows.filter((r) => r.wet > 0).length, rows.length),
     rainDays: q3(rows.map((r) => r.rain)),
     snowDays: q3(rows.map((r) => r.snow)),
+    snowTotal: [quantile(cm, 0.1), quantile(cm, 0.5), quantile(cm, 0.9)],
   };
 }
 

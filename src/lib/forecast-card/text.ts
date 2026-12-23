@@ -27,6 +27,13 @@ export const T = {
     stripSub: (n: number) => `Share of ${n} possible versions of the weather with ≥1 mm of rain. Dashed row: how often these days see rain in a normal year.`,
     snowTitle: 'Chance of snow each day (%)',
     snowSub: 'Share with ≥1 cm of snow; dashed row: a normal year.',
+    amountTitle: (unit: string) => `How much snow each day (${unit})`,
+    amountSub: 'New snow, before it settles or melts, at 7 cm per 10 mm of water (cold, dry snow piles up deeper). Averaged over a wide grid square: in mountains, expect less in the valley and more up high.',
+    amountTotal: (when: string, mid: string, lo: string, hi: string, unit: string) => `${when}: about ${mid} ${unit} of new snow, 8 in 10 chance of ${lo}–${hi} ${unit}`,
+    amountLittle: (when: string, hi: string, unit: string) => `${when}: probably little or none, 1 in 10 chance of more than ${hi} ${unit}`,
+    amountNone: (when: string) => `${when}: almost certainly no new snow`,
+    amountRows: ['Middle', 'Range'],
+    amountModels: 'Total by model',
     normalRow: ['Normal', '20-year'],
     tempTitle: 'Highs and lows',
     tempSub: 'Median of every possible version; the tick marks a normal high.',
@@ -43,8 +50,8 @@ export const T = {
   },
   zh: {
     forecastFrom: (today: string, lead: number) => `${md(today, 'zh')} 的预报，${lead === 0 ? '今天' : `提前 ${lead} 天`}`,
-    tiles: { rain: '下雨（≥1 毫米）', heavy: '大雨（≥10 毫米）', snow: '积雪（≥1 厘米）', hi: '最高', lo: '最低', normal: '往年' },
-    rangeTiles: { anyRain: '至少一天下雨', rainDays: '下雨的天数', anySnow: '至少一天积雪', snowDays: '积雪的天数', his: '最高', los: '最低', of: (n: number) => ` / ${n} 天`, normal: '往年' },
+    tiles: { rain: '下雨（≥1 毫米）', heavy: '大雨（≥10 毫米）', snow: '下雪（≥1 厘米）', hi: '最高', lo: '最低', normal: '往年' },
+    rangeTiles: { anyRain: '至少一天下雨', rainDays: '下雨的天数', anySnow: '至少一天下雪', snowDays: '下雪的天数', his: '最高', los: '最低', of: (n: number) => ` / ${n} 天`, normal: '往年' },
     rangeLabel: (a: string, b: string) => `${md(a, 'zh')}–${md(b, 'zh')}`,
     onRange: (a: string, b: string) => `${md(a, 'zh')}（${weekday(a, 'zh')}）到 ${md(b, 'zh')}（${weekday(b, 'zh')}）`,
     climLoading: '正在加载往年数据…',
@@ -53,8 +60,15 @@ export const T = {
     accFailed: '过去的预报暂时没拿到：免费的天气服务限制每个访客每分钟能查多少，过一分钟再试。',
     stripTitle: '每天下雨的概率（%）',
     stripSub: (n: number) => `${n} 种可能的天气里下 ≥1 毫米雨的比例。虚线一行是往年这几天下雨的比例。`,
-    snowTitle: '每天积雪的概率（%）',
-    snowSub: '积雪 ≥1 厘米的比例；虚线一行是往年。',
+    snowTitle: '每天下雪的概率（%）',
+    snowSub: '新雪 ≥1 厘米的比例；虚线一行是往年。',
+    amountTitle: (unit: string) => `每天下多厚的雪（${unit}）`,
+    amountSub: '新雪的厚度，没算压实和融化，按 10 毫米水 = 7 厘米雪折算（干冷的雪会更厚）。数字是一大片网格的平均：在山区，山谷通常更少，高处更多。',
+    amountTotal: (when: string, mid: string, lo: string, hi: string, unit: string) => `${when}：一共大约 ${mid} ${unit}，八成可能在 ${lo}–${hi} ${unit}`,
+    amountLittle: (when: string, hi: string, unit: string) => `${when}：多半没什么雪，一成可能超过 ${hi} ${unit}`,
+    amountNone: (when: string) => `${when}：几乎肯定没有新雪`,
+    amountRows: ['中位数', '范围'],
+    amountModels: '各模型总量',
     normalRow: ['往年同期', '20 年'],
     tempTitle: '最高 / 最低气温',
     tempSub: '所有可能的中位数，短横线是往年的平均最高温。',
@@ -148,14 +162,14 @@ function dayVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; le
 
   const parts: string[] = [];
   const reaching = d.models.filter((m) => m.byDay[d.from]);
-  const snowBit = t.pSnow >= 5 ? (zh ? `，${t.pSnow}% 会积雪` : ` and ${t.pSnow}% snow`) : '';
+  const snowBit = t.pSnow >= 5 ? (zh ? `，${t.pSnow}% 会下雪` : ` and ${t.pSnow}% snow`) : '';
   parts.push(
     zh
       ? `${reaching.length} 套集合预报一共 ${t.n} 种可能的天气，${t.pRain}% 会下雨${snowBit}。`
       : `Across ${t.n} possible versions of the weather from ${reaching.length === 1 ? 'one ensemble' : `${reaching.length} ensembles`}, ${t.pRain}% bring rain${snowBit}.`,
   );
   if (normal) {
-    const ns = normal.pSnow >= 5 ? (zh ? `、${normal.pSnow}% 积雪` : `, ${normal.pSnow}% snow`) : '';
+    const ns = normal.pSnow >= 5 ? (zh ? `、${normal.pSnow}% 下雪` : `, ${normal.pSnow}% snow`) : '';
     parts.push(zh ? `往年这几天 ${normal.pRain}% 下雨${ns}。` : `In a normal year ${normal.pRain}% of these days see rain${ns}.`);
   }
   parts.push(disagreement(reaching.map((m) => ({ name: m.name, p: snowy ? m.byDay[d.from].pSnow : m.byDay[d.from].pRain })), lang));
@@ -200,7 +214,7 @@ function rangeVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; 
   const headline = [zh ? `${when}：${precip}` : `${when}: ${precip}`, tempLine(lang, fmt, meanHi, d.climRange?.hi)];
   const parts: string[] = [];
   const ens = d.models.filter((m) => m.range).length;
-  const snowBit = r.pAnySnow >= 5 ? (zh ? `，${r.pAnySnow}% 至少一天积雪` : `, ${r.pAnySnow}% at least one with snow`) : '';
+  const snowBit = r.pAnySnow >= 5 ? (zh ? `，${r.pAnySnow}% 至少一天下雪` : `, ${r.pAnySnow}% at least one with snow`) : '';
   parts.push(
     zh
       ? `${ens} 套集合预报一共 ${r.n} 种可能的天气，${r.pAnyRain}% 这 ${len} 天里至少一天下雨${snowBit}。`
@@ -210,7 +224,7 @@ function rangeVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; 
   if (c)
     parts.push(
       zh
-        ? `往年同样的 ${len} 天，${c.pAnyRain}% 的年份至少下一天雨，平均下 ${c.rainDays.toFixed(1)} 天${c.pAnySnow >= 5 ? `，${c.pAnySnow}% 的年份有积雪` : ''}。`
+        ? `往年同样的 ${len} 天，${c.pAnyRain}% 的年份至少下一天雨，平均下 ${c.rainDays.toFixed(1)} 天${c.pAnySnow >= 5 ? `，${c.pAnySnow}% 的年份下过雪` : ''}。`
         : `In past years ${c.pAnyRain}% had rain on at least one of the same dates, ${c.rainDays.toFixed(1)} days on average${c.pAnySnow >= 5 ? `; ${c.pAnySnow}% had snow` : ''}.`,
     );
   parts.push(disagreement(d.models.filter((m) => m.range).map((m) => ({ name: m.name, p: snowy ? m.range!.pAnySnow : m.range!.pAnyRain })), lang));

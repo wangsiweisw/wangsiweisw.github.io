@@ -393,9 +393,9 @@ const models = [
 <script>
   import { searchPlaces, type Place } from '../lib/forecast-card/fetch';
 
-  type City = { id: string; name: string; lat: number; lon: number; detail?: string };
+  type City = { id: string; name: string; lat: number; lon: number; detail?: string; tz?: string };
   type Model = { id: string; name: string; org: string; key: string };
-  type Series = { key: string; time: number[]; members: (number | null)[][]; precip: (number | null)[][] };
+  type Series = { key: string; tz?: string; time: number[]; members: (number | null)[][]; precip: (number | null)[][] };
 
   const NS = 'http://www.w3.org/2000/svg';
   const el = (tag: string, attrs: Record<string, string | number> = {}) => {
@@ -411,7 +411,7 @@ const models = [
   };
 
   async function fetchModel(city: City, model: Model): Promise<Series | null> {
-    const key = `fx-${city.id}-${model.key}`;
+    const key = `fx2-${city.id}-${model.key}`;
     try {
       const c = JSON.parse(sessionStorage.getItem(key) ?? 'null');
       if (c && Date.now() - c.t < 60 * 60 * 1000) return c.s;
@@ -431,6 +431,7 @@ const models = [
       const offset = j.utc_offset_seconds as number;
       const s: Series = {
         key: model.key,
+        tz: j.timezone,
         time: idx.map((i: number) => (h.time[i] + offset) * 1000), // shifted so UTC getters read local time
         members: tKeys.map((k) => idx.map((i: number) => h[k][i])),
         // precipitation stays hourly (summed per day later)
@@ -595,6 +596,12 @@ const models = [
       const results = await Promise.all(this.models.map((m) => fetchModel(this.city, m)));
       if (token !== this.loadToken) return; // a newer city was picked meanwhile
       this.data = new Map(this.models.map((m, i) => [m.key, results[i]]));
+      // searched and picked places come without a time zone; the forecast knows it, and the map's clock needs it
+      const tz = results.find((r) => r?.tz)?.tz;
+      if (tz && !this.city.tz) {
+        this.city.tz = tz;
+        document.dispatchEvent(new CustomEvent('fx-tz', { detail: this.city }));
+      }
       if (results.every((r) => !r)) return this.status('Could not load the forecasts right now. Try again in a bit.');
       this.render();
     }
