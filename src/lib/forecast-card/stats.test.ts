@@ -155,6 +155,22 @@ describe('ranges', () => {
     expect(r.pAnySnow).toBe(0);
   });
 
+  it("adds up each member's own snow over the range", () => {
+    // member 0: 2.4 cm on day 0; member 1: 2.4 cm on day 1; member 2: 2.4 cm every day
+    const snow = hourly('2026-12-01', 3, ['temperature_2m', 'precipitation', 'snowfall'], members, (v, m, d) => {
+      const k = members.indexOf(m);
+      if (v === 'temperature_2m') return -5;
+      const on = k === 2 || d === k;
+      return v === 'snowfall' ? (on ? 0.1 : 0) : on ? 0.1 / 0.7 : 0;
+    });
+    const s = memberSeries(snow);
+    const r = rangeStat([s], days)!;
+    expect(r.snowTotal[1]).toBeCloseTo(2.4);
+    expect(r.snowTotal[2]).toBeCloseTo(2.4 + 0.8 * 4.8); // 90% of the way through 2.4, 2.4, 7.2
+    // the middle of one day isn't a third of the total: only one member of three has snow on day 2
+    expect(summarize(memberDays(snow).get('2026-12-03')!).snow[1]).toBe(0);
+  });
+
   it('drops members that miss a day', () => {
     const gappy = { ...h, temperature_2m_member02: (h.temperature_2m_member02 as (number | null)[]).map((v, i) => (i < 10 ? null : v)) } as Hourly;
     expect(rangeStat([memberSeries(gappy)], days)!.n).toBe(2);

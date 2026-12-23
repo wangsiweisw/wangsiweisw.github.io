@@ -92,6 +92,10 @@ class ForecastMap extends HTMLElement {
       this.city = (e as CustomEvent<City>).detail;
       if (this.started) this.load();
     });
+    // the time zone of a searched place arrives with its forecast, maybe after the first frame is drawn
+    document.addEventListener('fx-tz', (e) => {
+      if ((e as CustomEvent<City>).detail === this.city && this.src) this.timeLabel(this.src);
+    });
     // load Leaflet + data only when the map scrolls near the viewport
     new IntersectionObserver(
       ([e], obs) => {
@@ -463,14 +467,25 @@ class ForecastMap extends HTMLElement {
     else this.overlay = L.imageOverlay(url, bounds, { interactive: false, className: 'fx-field' }).addTo(this.map);
 
     this.drawLines();
-    const label = this.querySelector('[data-time-label]')!;
-    label.textContent =
-      this.layer === 'total'
-        ? 'Next 10 days'
-        : new Date(s.time[this.t]).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', timeZone: this.city.tz });
+    this.timeLabel(s);
     (this.querySelector('[data-time]') as HTMLInputElement).value = String(this.t);
     this.legend();
     if (this.layer === 'wind') this.wind?.refresh();
+  }
+
+  /** The frame's time on the city's clock, zone included; UTC until the zone is known (never the visitor's own zone). */
+  timeLabel(s: FxSource) {
+    this.querySelector('[data-time-label]')!.textContent =
+      this.layer === 'total'
+        ? 'Next 10 days'
+        : new Date(s.time[this.t]).toLocaleString('en-US', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            timeZone: this.city.tz ?? 'UTC',
+            timeZoneName: 'short',
+          });
   }
 
   /** darkness at every grid point for the current frame (sampled per pixel like the data) */

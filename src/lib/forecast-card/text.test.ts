@@ -4,7 +4,7 @@ import type { DayStat } from './stats';
 import { verdict } from './text';
 
 const fmt = { temp: (c: number) => `${Math.round(c)}°C`, delta: (c: number) => `${Math.round(c)}°C` };
-const day = (o: Partial<DayStat>): DayStat => ({ n: 52, pRain: 40, pWet: 40, pHeavy: 5, pSnow: 0, hi: [5, 8, 11], lo: [0, 3, 5], ...o });
+const day = (o: Partial<DayStat>): DayStat => ({ n: 52, pRain: 40, pWet: 40, pHeavy: 5, pSnow: 0, snow: [0, 0, 0], hi: [5, 8, 11], lo: [0, 3, 5], ...o });
 
 function card(o: { target?: Partial<DayStat>; models?: Record<string, number>; today?: string; normalHi?: number; scores?: boolean } = {}): CardData {
   const target = '2026-12-09';
@@ -67,7 +67,7 @@ describe('verdict', () => {
     d.to = '2026-12-13';
     d.days = ['2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
     for (const x of d.days) d.pooled[x] = day({ pRain: 60 });
-    d.range = { n: 52, pAnyRain: 90, pAnySnow: 0, pAnyWet: 90, rainDays: [2, 3, 3.4], snowDays: [0, 0, 0] };
+    d.range = { n: 52, pAnyRain: 90, pAnySnow: 0, pAnyWet: 90, rainDays: [2, 3, 3.4], snowDays: [0, 0, 0], snowTotal: [0, 0, 0] };
     d.climRange = { years: 20, pAnyRain: 95, pAnySnow: 0, rainDays: 2.9, snowDays: 0, hi: 10, lo: 4 };
     const v = verdict(d, 'en', fmt);
     expect(v.headline[0]).toBe('Dec 9–Dec 13: rain on about 2–3 of 5 days');
