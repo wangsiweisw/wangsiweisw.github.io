@@ -28,12 +28,12 @@ export const T = {
     snowTitle: 'Chance of snow each day (%)',
     snowSub: 'Share with ≥1 cm of snow; dashed row: a normal year.',
     amountTitle: (unit: string) => `How much snow each day (${unit})`,
-    amountSub: 'New snow, before it settles or melts, at 7 cm per 10 mm of water (cold, dry snow piles up deeper). Averaged over a wide grid square: in mountains, expect less in the valley and more up high.',
-    amountTotal: (when: string, mid: string, lo: string, hi: string, unit: string) => `${when}: about ${mid} ${unit} of new snow, 8 in 10 chance of ${lo}–${hi} ${unit}`,
-    amountLittle: (when: string, hi: string, unit: string) => `${when}: probably little or none, 1 in 10 chance of more than ${hi} ${unit}`,
-    amountNone: (when: string) => `${when}: almost certainly no new snow`,
-    amountRows: ['Middle', 'Range'],
-    amountModels: 'Total by model',
+    amountSub: 'New snow, before it settles or melts, at 7 cm per 10 mm of water (cold, dry snow piles up deeper). Big number: the middle of that model\'s versions; small: its 10–90% range. Averaged over a wide grid square: in mountains, expect less in the valley and more up high.',
+    amountTotal: (when: string) => `Total for ${when}, model by model`,
+    /** a model's total: the amount, then how sure */
+    amountLine: (kind: 'some' | 'little' | 'none', lo: string, mid: string, hi: string, unit: string) =>
+      kind === 'some' ? [`about ${mid} ${unit}`, `8 in 10 chance of ${lo}–${hi} ${unit}`] : kind === 'little' ? ['little or none', `1 in 10 chance of over ${hi} ${unit}`] : ['none', ''],
+    amountSplit: "The models are far apart, so don't average them.",
     normalRow: ['Normal', '20-year'],
     tempTitle: 'Highs and lows',
     tempSub: 'Median of every possible version; the tick marks a normal high.',
@@ -63,12 +63,11 @@ export const T = {
     snowTitle: '每天下雪的概率（%）',
     snowSub: '新雪 ≥1 厘米的比例；虚线一行是往年。',
     amountTitle: (unit: string) => `每天下多厚的雪（${unit}）`,
-    amountSub: '新雪的厚度，没算压实和融化，按 10 毫米水 = 7 厘米雪折算（干冷的雪会更厚）。数字是一大片网格的平均：在山区，山谷通常更少，高处更多。',
-    amountTotal: (when: string, mid: string, lo: string, hi: string, unit: string) => `${when}：一共大约 ${mid} ${unit}，八成可能在 ${lo}–${hi} ${unit}`,
-    amountLittle: (when: string, hi: string, unit: string) => `${when}：多半没什么雪，一成可能超过 ${hi} ${unit}`,
-    amountNone: (when: string) => `${when}：几乎肯定没有新雪`,
-    amountRows: ['中位数', '范围'],
-    amountModels: '各模型总量',
+    amountSub: '新雪的厚度，没算压实和融化，按 10 毫米水 = 7 厘米雪折算（干冷的雪会更厚）。大字是这个模型的中位数，小字是 10%–90% 的范围。数字是一大片网格的平均：在山区，山谷通常更少，高处更多。',
+    amountTotal: (when: string) => `${when}总雪量，各模型分开看`,
+    amountLine: (kind: 'some' | 'little' | 'none', lo: string, mid: string, hi: string, unit: string) =>
+      kind === 'some' ? [`约 ${mid} ${unit}`, `八成可能在 ${lo}–${hi} ${unit}`] : kind === 'little' ? ['多半没什么雪', `一成可能超过 ${hi} ${unit}`] : ['几乎没有', ''],
+    amountSplit: '模型之间差得很多，别取平均。',
     normalRow: ['往年同期', '20 年'],
     tempTitle: '最高 / 最低气温',
     tempSub: '所有可能的中位数，短横线是往年的平均最高温。',
@@ -173,16 +172,18 @@ function dayVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; le
     parts.push(zh ? `往年这几天 ${normal.pRain}% 下雨${ns}。` : `In a normal year ${normal.pRain}% of these days see rain${ns}.`);
   }
   parts.push(disagreement(reaching.map((m) => ({ name: m.name, p: snowy ? m.byDay[d.from].pSnow : m.byDay[d.from].pRain })), lang));
+  if (!snowy) parts.push(disagreement(reaching.map((m) => ({ name: m.name, p: m.byDay[d.from].pSnow })), lang, true));
   parts.push(confidence(d, lang, t.pWet >= 50));
   return { headline, lede: parts.filter(Boolean).join(zh ? '' : ' ') };
 }
 
-function disagreement(spread: { name: string; p: number }[], lang: Lang) {
+function disagreement(spread: { name: string; p: number }[], lang: Lang, onSnow = false) {
   if (spread.length < 2) return '';
   const hi = spread.reduce((a, b) => (b.p > a.p ? b : a));
   const lo = spread.reduce((a, b) => (b.p < a.p ? b : a));
   if (hi.p - lo.p < 30) return '';
-  return lang === 'zh' ? `模型还对不上：${hi.name} ${hi.p}%，${lo.name} ${lo.p}%。` : `The models disagree: ${hi.name} ${hi.p}%, ${lo.name} ${lo.p}%.`;
+  if (lang === 'zh') return `${onSnow ? '下雪的概率，' : ''}模型还对不上：${hi.name} ${hi.p}%，${lo.name} ${lo.p}%。`;
+  return `The models disagree${onSnow ? ' on snow' : ''}: ${hi.name} ${hi.p}%, ${lo.name} ${lo.p}%.`;
 }
 
 function rangeVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; lede: string } {
@@ -228,6 +229,7 @@ function rangeVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; 
         : `In past years ${c.pAnyRain}% had rain on at least one of the same dates, ${c.rainDays.toFixed(1)} days on average${c.pAnySnow >= 5 ? `; ${c.pAnySnow}% had snow` : ''}.`,
     );
   parts.push(disagreement(d.models.filter((m) => m.range).map((m) => ({ name: m.name, p: snowy ? m.range!.pAnySnow : m.range!.pAnyRain })), lang));
+  if (!snowy) parts.push(disagreement(d.models.filter((m) => m.range).map((m) => ({ name: m.name, p: m.range!.pAnySnow })), lang, true));
   parts.push(confidence(d, lang, r.pAnyWet >= 50 && (snowy ? r.snowDays : r.rainDays)[1] >= len / 2));
   return { headline, lede: parts.filter(Boolean).join(zh ? '' : ' ') };
 }

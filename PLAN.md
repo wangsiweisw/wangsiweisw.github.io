@@ -199,7 +199,7 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
   - Rain is each hour's precipitation minus the water in its snow (Open-Meteo: 7 cm of snow = 10 mm of water).
   - Rain gets its own row, and snow gets one wherever it's a real chance, now or in a normal year.
   - Normals use ERA5's own `rain_sum` and `snowfall_sum`.
-  - How much snow: when a shown day has a 1 in 10 chance of ≥1 cm, a panel gives new snow per day (median, 10–90%) and the picked days' total, adding up each member's own days. In inches or cm with the site's units toggle. It's snowfall, not depth on the ground.
+  - How much snow: when any model gives a shown day a 1 in 10 chance of ≥1 cm, a panel gives new snow **per model, never pooled**: the picked days' total (each member's own days added up) and each day's median with 10–90%. Models can split into "none" and "plenty", and the pooled middle is a depth none of them forecasts. In inches or cm with the site's units toggle. It's snowfall, not depth on the ground.
   - Past-forecast scores stay on rain-or-snow ≥1 mm, because the archive only keeps total precipitation; the card says so.
   - Headline and a short verdict built from rules and templates. No LLM.
   - Per day: chance of ≥1 mm precipitation; chance of ≥1 cm snow (row shown only if any member snows); median high/low with a 10–90% band.

@@ -50,6 +50,14 @@ describe('verdict', () => {
     expect(v.lede).toContain('模型还对不上：GEFS 52%，GEM 19%');
   });
 
+  it('says when they split on snow, even if rain leads', () => {
+    const d = card({ target: { pRain: 95, pSnow: 60 }, models: { AIFS: 98, IFS: 90 } });
+    d.models[0].byDay[d.from].pSnow = 2;
+    d.models[1].byDay[d.from].pSnow = 94;
+    expect(verdict(d, 'zh', fmt).lede).toContain('下雪的概率，模型还对不上：IFS 94%，AIFS 2%');
+    expect(verdict(d, 'en', fmt).lede).toContain('The models disagree on snow: IFS 94%, AIFS 2%.');
+  });
+
   it('keeps rain and snow apart, leading with the likelier', () => {
     expect(verdict(card({ target: { pRain: 10, pSnow: 70, hi: [-5, -3, 0] } }), 'en', fmt).headline[0]).toBe('Wed, Dec 9: about a 7 in 10 chance of snow');
     expect(verdict(card({ target: { pRain: 40, pSnow: 35 } }), 'en', fmt).headline[0]).toBe('Wed, Dec 9: about a 4 in 10 chance of rain; 35% for snow');

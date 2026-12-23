@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { averageScores, cardDays, climRange, climateWindows, climatology, memberSeries, mergeHourly, memberDays, rangeStat, scoreLeads, seasonWindows, summarize, type Hourly } from './stats';
+import { amountsSplit, averageScores, cardDays, climRange, climateWindows, climatology, memberSeries, mergeHourly, memberDays, rangeStat, scoreLeads, seasonWindows, summarize, type Hourly } from './stats';
 
 /** Hourly block for `days` local days starting at `start`, with `fill(var, member, dayIndex, hour)` values. */
 function hourly(start: string, days: number, vars: string[], members: string[], fill: (v: string, m: string, d: number, h: number) => number | null): Hourly {
@@ -169,6 +169,12 @@ describe('ranges', () => {
     expect(r.snowTotal[2]).toBeCloseTo(2.4 + 0.8 * 4.8); // 90% of the way through 2.4, 2.4, 7.2
     // the middle of one day isn't a third of the total: only one member of three has snow on day 2
     expect(summarize(memberDays(snow).get('2026-12-03')!).snow[1]).toBe(0);
+  });
+
+  it('knows when models are too far apart for one snow amount', () => {
+    expect(amountsSplit([0, 7.3, 6.2])).toBe(true);
+    expect(amountsSplit([6.2, 7.3])).toBe(false);
+    expect(amountsSplit([0, 2])).toBe(false);
   });
 
   it('drops members that miss a day', () => {
