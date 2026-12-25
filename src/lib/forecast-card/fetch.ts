@@ -30,7 +30,7 @@ import {
   type SnowRule,
   type Window,
 } from './stats';
-import { getJSON } from '../open-meteo';
+import { getJSON, getSpans } from '../open-meteo';
 
 export type Place = { name: string; lat: number; lon: number; detail?: string };
 export type Lang = 'en' | 'zh';
@@ -228,12 +228,12 @@ export async function loadCard(place: Place, from: string, to: string, onUpdate:
   onUpdate({ ...data });
 
   const cell = `${place.lat.toFixed(2)},${place.lon.toFixed(2)}`;
-  await Promise.all([loadNormals(data, q, cell, rangeDays, snow, onUpdate), loadScores(data, q, cell, onUpdate)]);
+  await Promise.all([loadNormals(data, cell, rangeDays, snow, onUpdate), loadScores(data, cell, onUpdate)]);
   return data;
 }
 
-/** Normals from ERA5: one small request per past year, just the weeks around the shown days. */
-async function loadNormals(data: CardData, q: string, cell: string, rangeDays: string[], snow: SnowRule, onUpdate: (d: CardData) => void) {
+/** Normals from ERA5: from each past year, just the weeks around the shown days. */
+async function loadNormals(data: CardData, cell: string, rangeDays: string[], snow: SnowRule, onUpdate: (d: CardData) => void) {
   const key = `fxclim4:${cell}:${data.terrain ? 'm' : 'f'}:${data.days[0]}:${data.days.at(-1)}:${data.from}:${data.to}`;
   const cached = store.get<Pick<CardData, 'clim' | 'climRange'>>(key, 30 * 86_400_000);
   if (cached) {
@@ -241,9 +241,7 @@ async function loadNormals(data: CardData, q: string, cell: string, rangeDays: s
     return onUpdate({ ...data });
   }
   const windows = climateWindows(data.days, data.today);
-  const blocks = await Promise.all(
-    windows.map((w) => getJSON(`${ARCHIVE}?${q}&models=era5&hourly=temperature_2m,dew_point_2m,precipitation,snowfall&start_date=${w.start}&end_date=${w.end}`)),
-  );
+  const blocks = await Promise.all(getSpans(ARCHIVE, data.place, 'models=era5&hourly=temperature_2m,dew_point_2m,precipitation,snowfall', windows));
   const ok = blocks.filter((b) => b?.hourly);
   if (ok.length < windows.length * 0.75) {
     data.climStatus = 'failed';
@@ -259,7 +257,7 @@ async function loadNormals(data: CardData, q: string, cell: string, rangeDays: s
 }
 
 /** Past forecasts over the same season in earlier years, scored against ERA5. */
-async function loadScores(data: CardData, q: string, cell: string, onUpdate: (d: CardData) => void) {
+async function loadScores(data: CardData, cell: string, onUpdate: (d: CardData) => void) {
   // scores move slowly: one cache entry per place and week of the year, kept for three days
   const week = `${data.from.slice(5, 7)}-${Math.floor(Number(data.from.slice(8)) / 7)}`;
   const key = `fxscore2:${cell}:${week}`;
@@ -271,10 +269,8 @@ async function loadScores(data: CardData, q: string, cell: string, onUpdate: (d:
   }
   const vars = ['precipitation', 'temperature_2m'].flatMap((v) => SCORED_LEADS.map((n) => `${v}_previous_day${n}`)).join(',');
   const [hist, truth] = await Promise.all([
-    Promise.all(
-      HISTORY.map((m) => Promise.all(data.seasons.map((w) => getJSON(`${PREV}?${q}&models=${m.id}&hourly=${vars}&start_date=${w.start}&end_date=${w.end}`)))),
-    ),
-    Promise.all(data.seasons.map((w) => getJSON(`${ARCHIVE}?${q}&models=era5&hourly=precipitation,temperature_2m&start_date=${w.start}&end_date=${w.end}`))),
+    Promise.all(HISTORY.map((m) => Promise.all(getSpans(PREV, data.place, `models=${m.id}&hourly=${vars}`, data.seasons)))),
+    Promise.all(getSpans(ARCHIVE, data.place, 'models=era5&hourly=precipitation,temperature_2m', data.seasons)),
   ]);
   const truthBlocks = truth.map((j) => j?.hourly as Hourly | undefined).filter(Boolean) as Hourly[];
   const histBlocks = hist.map((blocks) => blocks.map((j) => j?.hourly as Hourly | undefined).filter(Boolean) as Hourly[]);
