@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CardData } from './fetch';
 import type { DayStat } from './stats';
-import { verdict } from './text';
+import { seasonWindows } from './stats';
+import { seasonLabel, verdict } from './text';
 
 const fmt = { temp: (c: number) => `${Math.round(c)}°C`, delta: (c: number) => `${Math.round(c)}°C`, height: (m: number, step = 100) => `${Math.round(m / step) * step} m` };
 const day = (o: Partial<DayStat>): DayStat => ({ n: 52, pRain: 40, pWet: 40, pHeavy: 5, pSnow: 0, snow: [0, 0, 0], hi: [5, 8, 11], lo: [0, 3, 5], ...o });
@@ -40,6 +41,14 @@ function card(o: { target?: Partial<DayStat>; models?: Record<string, number>; t
     seasons: [],
   };
 }
+
+describe('seasonLabel', () => {
+  it('names the whole season even when the oldest window is a stub', () => {
+    const d = { ...card(), seasons: seasonWindows('2026-12-27', '2026-12-24') };
+    expect(d.seasons[0]).toEqual({ start: '2024-02-01', end: '2024-02-07' });
+    expect(seasonLabel(d, 'en')).toBe('Nov 15–Feb 7, 2024–2026');
+  });
+});
 
 describe('verdict', () => {
   it('puts the chance in tenths and compares with normal', () => {

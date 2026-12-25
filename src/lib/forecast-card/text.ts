@@ -93,7 +93,8 @@ export const T = {
 /** "Nov 24–Jan 20 in 2024–25 and 2025–26" style label for the scored windows. */
 export function seasonLabel(d: CardData, lang: Lang): string {
   if (!d.seasons.length) return '';
-  const w = d.seasons[0];
+  // the whole stretch of the year, not one cut short by where the archive starts or ends
+  const w = d.seasons.reduce((a, b) => (daysBetween(b.start, b.end) > daysBetween(a.start, a.end) ? b : a));
   const years = [...new Set(d.seasons.map((s) => s.start.slice(0, 4)))];
   const span = `${md(w.start, lang)}–${md(w.end, lang)}`;
   return lang === 'zh' ? `${span}，${years[0]}–${years.at(-1)} 年` : `${span}, ${years[0]}–${years.at(-1)}`;
