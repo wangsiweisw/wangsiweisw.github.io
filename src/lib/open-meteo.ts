@@ -25,6 +25,10 @@ async function inTurn<T>(server: string, job: () => Promise<T>): Promise<T> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const listeners = new Set<(seconds: number) => void>();
+/** Hear when the per-minute limit holds requests up, and for about how long: it can be most of a minute. */
+export const onHold = (tell: (seconds: number) => void) => listeners.add(tell);
+
 /**
  * JSON, or null if it can't be had. "Too many at once" and network slips are retried after a short, growing pause; the
  * per-minute limit waits for the next clock minute, when it resets; hourly and daily limits and bad requests give up.
@@ -42,8 +46,10 @@ export async function getJSON(url: string, tries = 4): Promise<any> {
       if (ok) return body;
       if (status === 429) {
         const reason = String(body?.reason ?? '');
-        if (/minut/i.test(reason)) pause = 60_000 - (Date.now() % 60_000) + 500 + Math.random() * 1000;
-        else if (!/concurrent/i.test(reason)) return null;
+        if (/minut/i.test(reason)) {
+          pause = 60_000 - (Date.now() % 60_000) + 500 + Math.random() * 1000;
+          listeners.forEach((tell) => tell(Math.ceil(pause / 5000) * 5));
+        } else if (!/concurrent/i.test(reason)) return null;
       } else if (status < 500) return null;
     } catch {}
     if (i < tries - 1) await sleep(pause);

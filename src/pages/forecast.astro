@@ -398,7 +398,7 @@ const models = [
 <script>
   import { searchPlaces, type Place } from '../lib/forecast-card/fetch';
   import { coords } from '../lib/forecast-card/link';
-  import { getJSON } from '../lib/open-meteo';
+  import { getJSON, onHold } from '../lib/open-meteo';
   import type { City } from '../scripts/fx-data';
   import { cityOf, currentCity, moveTo } from '../scripts/fx-place';
 
@@ -463,6 +463,7 @@ const models = [
     showRuns = false;
     data = new Map<string, Series | null>();
     loadToken = 0;
+    loading = false;
     /** put away the numbers shown for a touched point */
     dismiss: () => void = () => {};
 
@@ -516,6 +517,7 @@ const models = [
       });
       let rt = 0;
       window.addEventListener('resize', () => (clearTimeout(rt), (rt = window.setTimeout(() => this.render(), 150))));
+      onHold((s) => this.loading && this.status(`The free weather service allows only so many requests a minute. Carrying on in about ${s} seconds.`));
       // a shared link can name a place that isn't on the list
       if (!this.cities.some((c) => c.id === this.city.id)) this.showPin(this.city.name);
       this.load();
@@ -600,9 +602,11 @@ const models = [
 
     async load() {
       const token = ++this.loadToken;
+      this.loading = true;
       this.status(`Loading today's ensembles for ${this.city.name}…`);
       const results = await Promise.all(this.models.map((m) => fetchModel(this.city, m)));
       if (token !== this.loadToken) return; // a newer city was picked meanwhile
+      this.loading = false;
       this.data = new Map(this.models.map((m, i) => [m.key, results[i]]));
       // searched and picked places come without a time zone; the forecast knows it, and the map's clock needs it
       const tz = results.find((r) => r?.tz)?.tz;
