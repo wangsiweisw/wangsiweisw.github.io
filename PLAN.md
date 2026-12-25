@@ -172,6 +172,8 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
 ### 5.8 Forecast lab (`/forecast`)
 
 > ✅ **Built:** city chips (`src/data/forecast-cities.json`), 15-day ensemble plumes from AIFS ENS, IFS ENS and GEFS, a region map from precomputed `public/fx/` (CI every 6 h, `scripts/forecast-data/build.py`), and "How did the models do?" scored against ERA5. All forecast data is fetched client-side from Open-Meteo.
+>
+> **Map data** (`scripts/forecast-data/build.py` → `public/fx/`, `src/scripts/fx-data.ts`): 0.5° around each listed city, plus the world from 80°N to 75°S at 1°, cut into 26° × 36° tiles so any searched place gets every layer and only loads the tiles it touches. A place near a listed city uses that city's finer region. If `/fx/` is missing or over 30 h old, the map falls back to a coarse live grid from Open-Meteo (temperature, precipitation and wind only).
 
 **Forecast card (Phase 7, ✅ built on branch `forecast-card`).** Code in `src/lib/forecast-card/` (stats, fetch, text, render, export; tests alongside) and `src/components/ForecastCard.astro`. Pick any place (search or map click) and optionally a date → a shareable card with a general forecast and how accurate forecasts have been at that spot. Modeled on three hand-made cards (Sequoia trip, Thanksgiving skiing in Maine/Vermont, Seattle on a date 15 days out).
 
