@@ -92,7 +92,9 @@ export class Sheet {
 
   /** Wrapped text at `y`, which moves down past it. */
   para = (x: number, s: string, size: number, lh: number, max: number, o: Ink = {}) => {
-    for (const line of wrap(s, max, (t) => this.measure(t, size, o.weight ?? 400, o.face ?? 'body'))) {
+    // Chinese is set in the body font throughout, headlines too
+    const face = this.zh ? 'body' : (o.face ?? 'body');
+    for (const line of wrap(s, max, (t) => this.measure(t, size, o.weight ?? 400, face))) {
       this.y += lh;
       this.text(x, this.y - (lh - size) / 2 - 2, line, size, o);
     }
