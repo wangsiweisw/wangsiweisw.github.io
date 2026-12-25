@@ -13,6 +13,12 @@ describe('goal times', () => {
     expect(parseGoal('4:05', 'full')).toBe(14_700);
     expect(parseGoal('22:08', '5k')).toBe(1328);
     expect(parseGoal('50', '10k')).toBe(3000);
+    // a phone's number pad has no colon, and a Chinese keyboard has a wide one
+    expect(parseGoal('13624', 'half')).toBe(5784);
+    expect(parseGoal('2208', '5k')).toBe(1328);
+    expect(parseGoal('145', 'half')).toBe(6300);
+    expect(parseGoal('1：36：24', 'half')).toBe(5784);
+    expect(parseGoal('1.36.24', 'half')).toBe(5784);
   });
   it('turns down what nobody runs', () => {
     for (const [text, dist] of [['', 'half'], ['fast', 'half'], ['0:30:00', 'half'], ['9:00:00', 'half'], ['5:00', '5k']] as const) expect(parseGoal(text, dist)).toBeNull();

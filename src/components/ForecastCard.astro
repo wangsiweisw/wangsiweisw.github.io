@@ -1,8 +1,8 @@
 ---
 // Forecast card: a shareable picture for the place picked in the lab (city chip, search or map click) and a date. It can
 // be about the weather (ensemble chances, highs and lows against normal, how past forecasts did here), about a clear
-// night for stars, the hours of a race, or a look back at how forecasts for days gone by turned out. Built in the browser from Open-Meteo (src/lib/forecast-card), drawn as one SVG, saved as a PNG.
-// English or Chinese.
+// night for stars, the hours of a race, or a look back at how forecasts for days gone by turned out. Built in the
+// browser from Open-Meteo (src/lib/forecast-card), drawn as one SVG, saved as a PNG. English or Chinese.
 ---
 
 <forecast-card>
@@ -12,6 +12,7 @@
     <button type="button" class="chip" data-mode="race" aria-pressed="false"><span data-l="race">Race day</span></button>
     <button type="button" class="chip" data-mode="back" aria-pressed="false"><span data-l="back">Look back</span></button>
   </div>
+  <p class="about" data-about></p>
   <div class="controls">
     <div class="dates">
       <label class="date"><span data-from-label>From</span> <input type="date" data-from /></label>
@@ -30,13 +31,15 @@
       </label>
       <label class="date"><span data-l="goal">Goal</span> <input type="text" inputmode="numeric" size="7" placeholder="1:45:00" autocomplete="off" data-goal /></label>
     </div>
-    <div class="chips" role="group" aria-label="Card language">
-      <button type="button" class="chip" data-lang="en" aria-pressed="true">English</button>
-      <button type="button" class="chip" data-lang="zh" aria-pressed="false">中文</button>
-    </div>
-    <div class="actions">
-      <button type="button" class="btn primary" data-save disabled><span data-l="save">Save image</span></button>
-      <button type="button" class="btn" data-link disabled><span data-l="link">Copy link</span></button>
+    <div class="last">
+      <div class="chips" role="group" aria-label="Card language">
+        <button type="button" class="chip" data-lang="en" aria-pressed="true">English</button>
+        <button type="button" class="chip" data-lang="zh" aria-pressed="false">中文</button>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn primary" data-save disabled><span data-l="save">Save image</span></button>
+        <button type="button" class="btn" data-link disabled><span data-l="link">Copy link</span></button>
+      </div>
     </div>
   </div>
   <p class="note" data-note aria-live="polite"></p>
@@ -131,6 +134,12 @@
       over: (when: string) => `This link was for ${when}, which has passed, so here's how the forecasts for it turned out.`,
       save: 'Save image',
       link: 'Copy link',
+      about: {
+        weather: 'The chance of rain or snow up to about a month out, highs and lows against a normal year, and how often forecasts here have been right. In mountains, what falls at each elevation too.',
+        sky: 'Which night in the next two weeks is likely to be clear, hour by hour, with cloud layers, the Moon and meteor showers.',
+        race: 'The hours from the gun to the finish, up to a year ahead, and what heat does to your pace.',
+        back: 'What each model had forecast for days that have passed, and what really happened.',
+      } as Record<Mode, string>,
       idle: 'Scroll here to build a card for the place above.',
       loading: (p: string) => `Building a card for ${p}…`,
       failed: 'Could not load the forecasts right now (the free weather service may be busy). Try again in a bit.',
@@ -158,6 +167,12 @@
       over: (when: string) => `这个链接是 ${when} 的，已经过去了，来看看当时的预报准不准。`,
       save: '保存图片',
       link: '复制链接',
+      about: {
+        weather: '下雨下雪的概率（最远约一个月），气温和往年比怎么样，这里的预报以前准不准；在山区还会按海拔分雨雪。',
+        sky: '两周之内哪天晚上最可能是晴空：逐小时的云量、云在哪一层、月亮和流星雨。',
+        race: '从起跑到跑完这段时间的天气，最远可以看一年后，还有天热要慢多少。',
+        back: '已经过去的日子：当时各模型怎么报，后来实际怎样。',
+      } as Record<Mode, string>,
       idle: '滚动到这里，为上面选的地方生成卡片。',
       loading: (p: string) => `正在为 ${p} 生成卡片…`,
       failed: '暂时拿不到预报（免费的天气服务可能太忙），过一会儿再试。',
@@ -190,8 +205,8 @@
       this.place = { name: first?.name ?? 'New York', lat: first?.lat ?? 40.71, lon: first?.lon ?? -74.01 };
 
       const link = readLink(location.search);
-      // a weather card opened after its dates turns into a look back at them
-      const over = link.mode === 'weather' && !!link.to && link.to < localToday() && link.to >= BACK_START;
+      // a weather or race card opened after its dates turns into a look back at them
+      const over = ['weather', 'race'].includes(link.mode) && !!link.to && link.to < localToday() && link.to >= BACK_START;
       this.race = link.race;
       this.setMode(over ? 'back' : link.mode);
       // wait for the visitor to settle on dates before asking the weather service again
@@ -208,6 +223,7 @@
         const dist = distIn.value as Distance;
         const goal = parseGoal(goalIn.value, dist);
         this.note(goalIn.value.trim() && !goal ? UI[this.lang].badGoal : '');
+        if (goal) goalIn.value = formatDuration(goal); // show how it was read
         this.race = { start: startIn.value || this.race.start, dist, goal };
         clearTimeout(pending);
         pending = window.setTimeout(() => this.refresh(), 300);
@@ -329,6 +345,7 @@
         if (typeof v === 'string') el.textContent = v;
       });
       this.querySelector('[data-from-label]')!.textContent = UI[this.lang].fromLabel[this.mode];
+      this.querySelector('[data-about]')!.textContent = UI[this.lang].about[this.mode];
     }
 
     setLang(lang: Lang, redraw = true) {
@@ -432,7 +449,14 @@
     gap: 0.75rem 1.25rem;
   }
   .modes {
-    margin-bottom: 0.9rem;
+    margin-bottom: 0.75rem;
+  }
+  .about {
+    max-width: var(--measure);
+    margin: 0 0 1.25rem;
+    color: var(--muted);
+    font-size: 0.95rem;
+    line-height: 1.55;
   }
   .dates {
     display: flex;
@@ -458,6 +482,11 @@
     background: var(--surface);
     color: var(--fg);
     font: inherit;
+  }
+  .last {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
   }
   .chips,
   .actions {
@@ -514,5 +543,46 @@
     border-radius: 12px;
     color: var(--muted);
     font-size: 0.9rem;
+  }
+  /* phones: the four kinds on one row, the fields two by two with their names above them */
+  @media (max-width: 480px) {
+    .modes,
+    .last .chips,
+    .actions {
+      gap: 0.3rem;
+    }
+    .modes .chip,
+    .last .chip,
+    .btn {
+      padding-inline: 0.65rem;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+    .dates {
+      display: contents;
+    }
+    .date {
+      display: grid;
+      gap: 0.25rem;
+      min-width: 0;
+      font-size: 0.85rem;
+    }
+    .date > span::first-letter {
+      text-transform: uppercase;
+    }
+    .date input,
+    .date select {
+      width: 100%;
+      min-width: 0;
+      min-height: 2.5rem;
+    }
+    .last {
+      grid-column: 1 / -1;
+      justify-content: space-between;
+      margin-top: 0.25rem;
+    }
   }
 </style>

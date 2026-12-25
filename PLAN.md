@@ -33,7 +33,7 @@ Mark any placeholder content in code or content files with `TODO(owner)`.
   - R2 is the only paid service. Its free tier is 10 GB stored, 1M writes and 10M reads a month; egress is free. It held 91 MB (550 files) in Nov 2026.
   - `pnpm r2:usage` reports what's stored.
   - `photos:sync` refuses an upload that would take the bucket past 9 GB, unless run with `--allow-over-free`.
-  - The repo is public, so Actions and Pages cost nothing. CI warns when `dist` passes 500 MB and fails at 900 MB (Pages limit: 1 GB; ~38 MB now).
+  - The repo is public, so Actions and Pages cost nothing. CI warns when `dist` passes 500 MB and fails at 900 MB (Pages limit: 1 GB; ~94 MB now, most of it map data).
   - Open-Meteo is free for non-commercial use and can't bill; over its limits it answers 429.
 - **Allowed dependencies:** `@astrojs/mdx`, `@astrojs/rss`, `@astrojs/sitemap`, `sharp`, `exifr`, `@aws-sdk/client-s3`, `yaml`, `leaflet` (+ `leaflet.markercluster`), `playwright` (dev only). Ask before adding anything else.
 
@@ -164,6 +164,7 @@ Mark any placeholder content in code or content files with `TODO(owner)`.
 - Shiki code highlighting with dual light/dark themes.
 - RSS with full content; drafts excluded from production builds.
 - Seed with one placeholder post marked `draft: true`.
+- A post in two languages is two files, each naming the other in `translation`; `lang: zh` marks the Chinese one. The index, tags and RSS list the English one with a link to the other.
 
 ### 5.7 404
 
@@ -175,7 +176,7 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
 >
 > **Map data** (`scripts/forecast-data/build.py` → `public/fx/`, `src/scripts/fx-data.ts`): 0.5° around each listed city, plus the world from 80°N to 75°S at 1°, cut into 26° × 36° tiles so any searched place gets every layer and only loads the tiles it touches. A place near a listed city uses that city's finer region. If `/fx/` is missing or over 30 h old, the map falls back to a coarse live grid from Open-Meteo (temperature, precipitation and wind only).
 
-**Forecast card (Phase 7, ✅ built on branch `forecast-card`).** Code in `src/lib/forecast-card/` (stats, fetch, text, render, export; tests alongside) and `src/components/ForecastCard.astro`. Pick any place (search or map click) and optionally a date → a shareable card with a general forecast and how accurate forecasts have been at that spot. Modeled on three hand-made cards (Sequoia trip, Thanksgiving skiing in Maine/Vermont, Seattle on a date 15 days out).
+**Forecast card (Phase 7, ✅ built).** Code in `src/lib/forecast-card/` (stats, fetch, text, render, export; tests alongside) and `src/components/ForecastCard.astro`. Pick any place (search or map click) and optionally a date → a shareable card with a general forecast and how accurate forecasts have been at that spot. Modeled on three hand-made cards (Sequoia trip, Thanksgiving skiing in Maine/Vermont, Seattle on a date 15 days out).
 
 - **Where it runs:** entirely in the visitor's browser; the site stays static on GitHub Pages. No server, no API keys, $0. Open-Meteo's free non-commercial tier limits by IP (600/min, 5,000/h, 10,000/day), so each visitor spends their own quota. Don't proxy through a server: one shared IP hits 429s (seen from the cloud sandbox).
 - **Input:**
@@ -183,7 +184,7 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
   - Or a city chip, or a click on the map.
   - A date, or a range of up to 14 days, from today to +32 days (GEFS runs 35 days, but the newest run's last full day is about 32 out). "Today" is the place's own date, taken from the forecast response (`timezone=auto`), so a place already into tomorrow doesn't show an empty first day.
   - A range shows its own tiles: chance of at least one wet day, how many wet days (members followed day by day), the spread of highs and lows. Normals come from the same dates in each past year.
-  - Share link: `/forecast/?lat=&lon=&name=&detail=&from=&to=&lang=#card` (`date=` still works), read in `link.ts`. Names in a link are someone else's text: show them as text, never as HTML. A link whose dates have passed says so.
+  - Share link: `/forecast/?lat=&lon=&name=&detail=&mode=&from=&to=&lang=#card` (`date=` still works), read and written in `link.ts`. Names in a link are someone else's text: show them as text, never as HTML. A weather or race link whose dates have passed turns into a look back at them; others say so. Without a place, `?mode=sky#card` opens that kind of card for the first city (the ⌘K palette uses this).
 - **Cost.** Open-Meteo limits each IP by request *cost* (600/min, 10,000/day). Cost grows with days × variables, so a request for 30 years of daily data alone costs ~313. That is what blanked the normals and scores on the first live test.
   - Budget: about 100 per card. Normals and scores are cached in `localStorage` for 30 and 3 days.
   - **Requests open at once** are limited too, and separately from cost: past about five on one server, Open-Meteo refuses with 429 "Too many concurrent requests" (its maintainer: one runs, the rest queue). The card used to send 23 to the archive at once, so normals and scores failed for every place not already cached. All Open-Meteo calls on the page now go through `src/lib/open-meteo.ts`: three at a time per server, with short retries. Don't call `fetch` on Open-Meteo directly.
@@ -258,8 +259,9 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
 | 3 | Photos pipeline, gallery, lightbox | I can add photos with one command |
 | 4 | Coffee page + CompareSlider | |
 | 5 | ✅ Running page from a manual Strava export (no API, no cron) | Done |
-| 6 | Photo map view, home teasers, OG images, Lighthouse pass | All targets in §4 met |
-| 7 | Forecast card on `/forecast` (§5.8): any place or date → forecast + local accuracy, PNG export, EN/中文 | Done-when list in §5.8 met |
+| 6 | Photo map view, home teasers (✅ Dec 2026), OG images, Lighthouse pass | All targets in §4 met |
+| 7 | ✅ Forecast card on `/forecast` (§5.8): any place or date → forecast + local accuracy, PNG export, EN/中文 | Done-when list in §5.8 met |
+| 8 | ✅ Dec 2026: night-sky, race-day and look-back cards, rain or snow by elevation, every map layer for any place, first blog post | Live, and checked in CI against real data |
 
 ## 8. Working rules for Claude Code
 

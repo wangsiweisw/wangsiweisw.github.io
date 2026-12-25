@@ -150,7 +150,8 @@ export class Sheet {
     const height = Math.ceil(this.y);
     return {
       svg:
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CARD_W} ${height}" width="${CARD_W}" height="${height}" role="img" aria-label="${esc(label)}">` +
+        // geometricPrecision: letters keep their true widths at any size, so lines end where they were measured to
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CARD_W} ${height}" width="${CARD_W}" height="${height}" text-rendering="geometricPrecision" role="img" aria-label="${esc(label)}">` +
         `<rect width="100%" height="100%" fill="${C.bg}"/>${this.out.join('')}</svg>`,
       height,
     };
