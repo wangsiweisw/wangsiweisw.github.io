@@ -306,7 +306,7 @@ class ForecastMap extends HTMLElement {
     const fmt = (t: number) => `${new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} ${String(new Date(t).getUTCHours()).padStart(2, '0')}z`;
     const r = src.runs;
     const ec = r.aifs ?? r.ifs;
-    el.textContent = `Runs: AIFS and IFS ${ec ? fmt(ec) : '—'}, GFS ${r.gfs ? fmt(r.gfs) : '—'} · updated every 6 hours · 0.5° grid`;
+    el.textContent = `Runs: AIFS and IFS ${ec ? fmt(ec) : '—'}, GFS ${r.gfs ? fmt(r.gfs) : '—'} · refreshed a few times a day · 0.5° grid`;
   }
 
   get metric() {

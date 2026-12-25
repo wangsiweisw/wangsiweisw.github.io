@@ -4,6 +4,8 @@
 //  - LiveSource: the older fallback, a coarse grid of points from Open-Meteo, used when /fx/ is missing or stale.
 // Both expose fields as one Float32Array (rows × cols, north-west first) per frame of a shared timeline.
 
+import { getJSON } from '../lib/open-meteo';
+
 export type ModelKey = 'aifs' | 'ifs' | 'gfs';
 export type FieldName =
   | 't2m' | 'tp6' | 'u10' | 'v10' | 'msl' | 'z500' | 'tptot' | 'sw' | 'tcc'
@@ -27,7 +29,6 @@ export interface FxSource {
 }
 
 const HOUR = 3600_000;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // --- precomputed ------------------------------------------------------------------------------------------------
 
@@ -194,7 +195,7 @@ class LiveSource implements FxSource {
     return this.raws.get(tag)!;
   }
 
-  /** all grid points and models in one request; cached an hour in localStorage, retried once */
+  /** all grid points and models in one request; cached an hour in localStorage */
   private async fetch(vars: string[], tag: string): Promise<Raw | null> {
     const b = this.box;
     const r = (x: number) => Math.round(x);
@@ -210,23 +211,14 @@ class LiveSource implements FxSource {
     const url =
       `https://api.open-meteo.com/v1/forecast?latitude=${qLat}&longitude=${qLon}&hourly=${vars.join(',')}` +
       `&models=${LIVE_KEYS.map((k) => LIVE_MODELS[k]).join(',')}&forecast_days=10&temporal_resolution=hourly_3&timeformat=unixtime`;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (attempt) await sleep(3000);
-      try {
-        const res = await fetch(url);
-        if (!res.ok) continue;
-        const data = await res.json();
-        const raw: Raw = {
-          time: data[0].hourly.time,
-          v: data.map((d: any) =>
-            Object.fromEntries(LIVE_KEYS.flatMap((k) => vars.map((name) => [`${name}_${k}`, d.hourly[`${name}_${LIVE_MODELS[k]}`]]))),
-          ),
-        };
-        store(key, JSON.stringify({ t: Date.now(), raw }));
-        return raw;
-      } catch {}
-    }
-    return null;
+    const data = await getJSON(url);
+    if (!data?.[0]?.hourly) return null;
+    const raw: Raw = {
+      time: data[0].hourly.time,
+      v: data.map((d: any) => Object.fromEntries(LIVE_KEYS.flatMap((k) => vars.map((name) => [`${name}_${k}`, d.hourly[`${name}_${LIVE_MODELS[k]}`]])))),
+    };
+    store(key, JSON.stringify({ t: Date.now(), raw }));
+    return raw;
   }
 
   async load(field: FieldName, model: ModelKey): Promise<Float32Array[] | null> {

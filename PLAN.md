@@ -181,10 +181,11 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
   - Or a city chip, or a click on the map.
   - A date, or a range of up to 14 days, from today to +32 days (GEFS runs 35 days, but the newest run's last full day is about 32 out). "Today" is the place's own date, taken from the forecast response (`timezone=auto`), so a place already into tomorrow doesn't show an empty first day.
   - A range shows its own tiles: chance of at least one wet day, how many wet days (members followed day by day), the spread of highs and lows. Normals come from the same dates in each past year.
-  - Share link: `/forecast/?lat=&lon=&name=&detail=&date=&lang=#card`.
+  - Share link: `/forecast/?lat=&lon=&name=&detail=&from=&to=&lang=#card` (`date=` still works), read in `link.ts`. Names in a link are someone else's text: show them as text, never as HTML. A link whose dates have passed says so.
 - **Cost.** Open-Meteo limits each IP by request *cost* (600/min, 10,000/day). Cost grows with days × variables, so a request for 30 years of daily data alone costs ~313. That is what blanked the normals and scores on the first live test.
   - Budget: about 100 per card. Normals and scores are cached in `localStorage` for 30 and 3 days.
-  - On a per-minute 429, wait 20 s and retry once; the daily limit isn't retried.
+  - **Requests open at once** are limited too, and separately from cost: past about five on one server, Open-Meteo refuses with 429 "Too many concurrent requests" (its maintainer: one runs, the rest queue). The card used to send 23 to the archive at once, so normals and scores failed for every place not already cached. All Open-Meteo calls on the page now go through `src/lib/open-meteo.ts`: three at a time per server, with short retries. Don't call `fetch` on Open-Meteo directly.
+  - On a per-minute 429, wait for the next clock minute (that's when it resets); hourly and daily limits aren't retried.
   - The forecast is drawn first (~1 s); normals and scores fill in.
   - A failed load says so ("couldn't load… try again in a minute"), separately from "not enough data".
 - **Data per card** (~35 small requests in parallel, about 1–3 s):

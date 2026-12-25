@@ -1,6 +1,7 @@
 // Forecast card data, fetched in the visitor's browser straight from Open-Meteo. The free tier limits each IP by
 // request *cost* (600 a minute, 10,000 a day; a request's cost grows with days × variables), so everything here is
-// sized to stay cheap: about 100 per card, less when the browser caches below still hold normals and scores.
+// sized to stay cheap: about 100 per card, less when the browser caches below still hold normals and scores. It also
+// refuses more than a few requests open at once, so they all queue in ../open-meteo.
 // The forecast comes back first; normals and past-forecast scores fill in as they arrive.
 import {
   addDays,
@@ -25,6 +26,7 @@ import {
   type RangeStat,
   type Window,
 } from './stats';
+import { getJSON } from '../open-meteo';
 
 export type Place = { name: string; lat: number; lon: number; detail?: string };
 export type Lang = 'en' | 'zh';
@@ -60,6 +62,8 @@ export type CardData = {
   to: string;
   days: string[];
   models: { key: string; name: string; org: Record<Lang, string>; byDay: Record<string, DayStat>; range: RangeStat | null }[];
+  /** Ensembles that should be here but couldn't be loaded. */
+  missing: string[];
   /** Every member of every model, pooled per day. */
   pooled: Record<string, DayStat>;
   /** Single day (`from` = `to`): the models that reach it, pooled. */
@@ -77,24 +81,6 @@ export type CardData = {
 const ENS = 'https://ensemble-api.open-meteo.com/v1/ensemble';
 const PREV = 'https://previous-runs-api.open-meteo.com/v1/forecast';
 const ARCHIVE = 'https://archive-api.open-meteo.com/v1/archive';
-
-/** JSON or null. A per-minute limit (429 "Minutely…") waits and tries once more; the daily limit doesn't. */
-async function getJSON(url: string, tries = 2): Promise<any> {
-  for (let i = 0; i < tries; i++) {
-    try {
-      const res = await fetch(url);
-      if (res.ok) return await res.json();
-      if (res.status === 429) {
-        const reason = String((await res.json().catch(() => ({})))?.reason ?? '');
-        if (!/minut/i.test(reason) || i === tries - 1) return null;
-        await new Promise((r) => setTimeout(r, 20_000));
-        continue;
-      }
-    } catch {}
-    await new Promise((r) => setTimeout(r, 600));
-  }
-  return null;
-}
 
 /**
  * One model's ensemble, kept in memory for 30 minutes so changing dates doesn't ask again. Lengths come in a few
@@ -184,6 +170,7 @@ export async function loadCard(place: Place, from: string, to: string, onUpdate:
     to,
     days,
     models,
+    missing: ens.filter((_, i) => !ensJson[i]?.hourly).map((m) => m.name),
     pooled: Object.fromEntries([...pooledMembers].map(([d, mem]) => [d, summarize(mem)])),
     atDay: dayMembers.length ? summarize(dayMembers) : null,
     range: rangeStat(allSeries, rangeDays),
