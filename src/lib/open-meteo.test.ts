@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getJSON } from './open-meteo';
+import { getJSON, getSpans } from './open-meteo';
 
 /** A stand-in server that refuses anything past `limit` open requests, like the free tier. */
 function server(limit: number) {
@@ -49,5 +49,38 @@ describe('getJSON', () => {
     vi.stubGlobal('fetch', async () => (n++, new Response('{"reason":"Daily API request limit exceeded."}', { status: 429 })));
     expect(await getJSON('https://b.open-meteo.com/x')).toBe(null);
     expect(n).toBe(1);
+  });
+});
+
+describe('getSpans', () => {
+  const year = (y: number) => ({ start: `${y}-12-20`, end: `${y}-12-28` });
+  const place = { lat: 41.05, lon: -73.54 };
+  /** Answers each span with its own dates, the way the service does: a list for several places, bare for one. */
+  const service = (lost = '') => {
+    const asked: URLSearchParams[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const q = new URL(url).searchParams;
+      asked.push(q);
+      if (lost && url.includes(lost)) return new Response('{"reason":"no"}', { status: 400 });
+      const got = q.get('start_date')!.split(',').map((s, i) => ({ span: `${s} ${q.get('end_date')!.split(',')[i]}`, lat: q.get('latitude')!.split(',')[i] }));
+      return new Response(JSON.stringify(got.length > 1 ? got : got[0]));
+    });
+    return asked;
+  };
+
+  it('asks for five at a time and hands back one answer per span, in order', async () => {
+    const asked = service();
+    const spans = [2015, 2016, 2017, 2018, 2019, 2020].map(year);
+    const got = await Promise.all(getSpans('https://e.open-meteo.com/x', place, 'hourly=rain', spans));
+    expect(got.map((j) => j.span)).toEqual(spans.map((s) => `${s.start} ${s.end}`));
+    expect(got.every((j) => j.lat === '41.05')).toBe(true);
+    expect(asked.map((q) => q.get('longitude'))).toEqual(['-73.54,-73.54,-73.54,-73.54,-73.54', '-73.54']);
+    expect(asked[0].get('hourly')).toBe('rain');
+  });
+
+  it('gives null for the spans of a request that failed, and keeps the rest', async () => {
+    service('2016-12-20');
+    const got = await Promise.all(getSpans('https://f.open-meteo.com/x', place, 'hourly=rain', [2015, 2016, 2017, 2018, 2019, 2020, 2021].map(year)));
+    expect(got.map(Boolean)).toEqual([false, false, false, false, false, true, true]);
   });
 });

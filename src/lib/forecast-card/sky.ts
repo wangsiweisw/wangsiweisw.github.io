@@ -2,8 +2,8 @@
 // gets and what the Moon is doing. Cloud comes from Open-Meteo; the Sun, the Moon and meteor showers are worked out here.
 import { altitude, moonAltitude, moonPhase, sunElevation } from '../../scripts/astro';
 import { clockFor, hourIndex, type Clock } from './clock';
-import { ARCHIVE, ENSEMBLES, ensemble, localToday, store, type Lang, type Place, type Status } from './fetch';
-import { getJSON } from '../open-meteo';
+import { ARCHIVE, ENSEMBLES, ensemble, store, type Lang, type Place, type Status } from './fetch';
+import { getJSON, getSpans } from '../open-meteo';
 import { showerNear, type Shower } from './showers';
 import { addDays, cardDays, climateWindows, daysBetween, type Hourly } from './stats';
 
@@ -215,7 +215,7 @@ export async function loadSky(place: Place, date: string, onUpdate: (d: SkyData)
     shower: near && { ...near, best: radiant?.h ?? null, alt: radiant?.alt ?? 0 },
   };
   onUpdate({ ...data });
-  await Promise.all([loadRuns(data, q, onUpdate), loadNormal(data, q, onUpdate)]);
+  await Promise.all([loadRuns(data, q, onUpdate), loadNormal(data, onUpdate)]);
   return data;
 }
 
@@ -247,14 +247,14 @@ async function loadRuns(data: SkyData, q: string, onUpdate: (d: SkyData) => void
 }
 
 /** Clear nights within a week of this date over the past 20 years (ERA5), counted the same way as the forecast's. */
-async function loadNormal(data: SkyData, q: string, onUpdate: (d: SkyData) => void) {
+async function loadNormal(data: SkyData, onUpdate: (d: SkyData) => void) {
   const { lat, lon } = data.place;
   const { date } = data.night;
   const key = `fxsky1:${lat.toFixed(2)},${lon.toFixed(2)}:${date.slice(5)}`;
   const cached = store.get<number>(key, 30 * 86_400_000);
   if (cached == null) {
     const windows = climateWindows([date, addDays(date, 1)], data.today);
-    const blocks = await Promise.all(windows.map((w) => getJSON(`${ARCHIVE}?${q}&models=era5&hourly=cloud_cover&start_date=${w.start}&end_date=${w.end}`)));
+    const blocks = await Promise.all(getSpans(ARCHIVE, data.place, 'models=era5&hourly=cloud_cover', windows));
     const ok = blocks.filter((b) => b?.hourly?.time?.length);
     if (ok.length < windows.length * 0.75) return;
     const nights: number[] = [];

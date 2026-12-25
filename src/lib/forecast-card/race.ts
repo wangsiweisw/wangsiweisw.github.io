@@ -2,7 +2,7 @@
 // and always from the same week of the past 20 years, and what temperature and dew point do to pace (Mark Hadley's
 // table, src/lib/running/heatAdjustment.ts).
 import { sunElevation } from '../../scripts/astro';
-import { getJSON } from '../open-meteo';
+import { getJSON, getSpans } from '../open-meteo';
 import { heatScore } from '../running/heatAdjustment';
 import { RAIN_MM, spread, windowFor, type Spread } from '../weather/climatology';
 import { cToF, parseDuration } from '../weather/units';
@@ -208,8 +208,8 @@ export async function loadRace(place: Place, date: string, race: Race, onUpdate:
   while (windowFor(last, md).end > addDays(visitorToday, -10)) last--;
   const windows = Array.from({ length: YEARS }, (_, i) => ({ year: last - i, ...windowFor(last - i, md) }));
   // a day either side of the week: the archive's clock can be an hour off ours, and races can start at midnight
-  const ask = (w: (typeof windows)[number]) => archive(`${ARCHIVE}?${q}&models=era5&hourly=${VARS}&start_date=${addDays(w.start, -1)}&end_date=${addDays(w.end, 1)}`);
-  const pastAnswers = windows.map(ask) as Promise<Answer | null>[];
+  const spans = windows.map((w) => ({ start: addDays(w.start, -1), end: addDays(w.end, 1) }));
+  const pastAnswers: Promise<Answer | null>[] = getSpans(ARCHIVE, place, `models=era5&hourly=${VARS}`, spans, archive);
 
   const js: (Answer | null)[] = await Promise.all(ens.map((m) => ensemble(q, m, 15, VARS)));
   // the place's clock, from an ensemble or else whichever past year answers first

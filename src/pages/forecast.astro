@@ -17,6 +17,12 @@ const models = [
 ---
 
 <Base title="Forecast lab" description="Live 15-day ensemble forecasts from ECMWF's machine-learning AIFS, its physics-based IFS and NOAA's GEFS, with cards to share for a trip, a clear night or a race." showUnits="temperature" og="forecast">
+  <Fragment slot="head">
+    {/* every chart and card needs these, and their servers are an ocean away: shake hands early */}
+    <link rel="preconnect" href="https://ensemble-api.open-meteo.com" crossorigin />
+    <link rel="preconnect" href="https://archive-api.open-meteo.com" crossorigin />
+    <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
+  </Fragment>
   <header class="page-head">
     <p class="kicker">Forecast lab</p>
     <h1>How sure is the forecast?</h1>

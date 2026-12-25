@@ -59,14 +59,18 @@ describe('a race card', () => {
       const u = new URL(url);
       asked.push(u);
       const q = u.searchParams;
-      const start = Date.parse(q.get('start_date') ?? '2026-12-24');
-      const n = q.get('end_date') ? (Date.parse(q.get('end_date')!) - start) / DAY + 1 : Number(q.get('forecast_days'));
-      const ms = Array.from({ length: n * 24 }, (_, i) => start + i * HOUR);
-      const hourly: any = { time: ms.map((t) => new Date(t).toISOString().slice(0, 16)) };
-      const members = u.host.startsWith('ensemble') ? ['', '_member01', '_member02'] : [''];
-      for (const v of q.get('hourly')!.split(','))
-        members.forEach((m, k) => (hourly[v + m] = ms.map((t) => (v === 'precipitation' ? (new Date(t).getUTCHours() === 9 && (t / DAY) % 2 >= 1 ? 2 : 0) : v === 'wind_speed_10m' ? 8 : new Date(t).getUTCHours() + warm + k - (v === 'dew_point_2m' ? 4 : 0)))));
-      return { ok: true, json: async () => ({ timezone: 'America/New_York', utc_offset_seconds: -18_000, hourly }) };
+      const answer = (from = '2026-12-24', to?: string) => {
+        const start = Date.parse(from);
+        const n = to ? (Date.parse(to) - start) / DAY + 1 : Number(q.get('forecast_days'));
+        const ms = Array.from({ length: n * 24 }, (_, i) => start + i * HOUR);
+        const hourly: any = { time: ms.map((t) => new Date(t).toISOString().slice(0, 16)) };
+        const members = u.host.startsWith('ensemble') ? ['', '_member01', '_member02'] : [''];
+        for (const v of q.get('hourly')!.split(','))
+          members.forEach((m, k) => (hourly[v + m] = ms.map((t) => (v === 'precipitation' ? (new Date(t).getUTCHours() === 9 && (t / DAY) % 2 >= 1 ? 2 : 0) : v === 'wind_speed_10m' ? 8 : new Date(t).getUTCHours() + warm + k - (v === 'dew_point_2m' ? 4 : 0)))));
+        return { timezone: 'America/New_York', utc_offset_seconds: -18_000, hourly };
+      };
+      const [starts, ends] = ['start_date', 'end_date'].map((k) => q.get(k)?.split(',') ?? []);
+      return { ok: true, json: async () => (starts.length > 1 ? starts.map((s, i) => answer(s, ends[i])) : answer(starts[0], ends[0])) };
     });
     return asked;
   };
@@ -84,7 +88,7 @@ describe('a race card', () => {
     expect([d.models[0].side.t0.p50, d.models[0].side.t1.p50]).toEqual([9, 11]);
     expect(d.past!.n).toBe(140); // seven days in each of 20 years
     expect(d.past!.years.at(-1)!.year).toBe(2026);
-    expect(asked.filter((u) => u.host.startsWith('archive'))).toHaveLength(20);
+    expect(asked.filter((u) => u.host.startsWith('archive'))).toHaveLength(4);
     expect(label(d, 'zh', 'C')).toBe('1/2（周六）08:00 起跑：9°C，跑完时 11°C. 气温合适，不用调整配速');
   });
   it('falls back on past years alone for a race months away, summer time and all', async () => {
