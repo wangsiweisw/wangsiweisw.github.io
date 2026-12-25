@@ -31,7 +31,7 @@ const post = isLive('/blog') ? (await getPosts('en'))[0] : undefined;
     {
       pictures.map(({ href, section, title, note, photo, cover }) => (
         <a class="card" href={href}>
-          <span class="frame" style={cover && `view-transition-name: cover-${cover}`}>
+          <span class:list={['frame', photo.height > photo.width && 'tall']} style={cover && `view-transition-name: cover-${cover}`}>
             <span class="ph" style={`background-image: url(${photo.placeholder})`} aria-hidden="true" />
             <picture>
               <source type="image/avif" srcset={srcset(photo.avif)} sizes="(min-width: 720px) 36rem, 100vw" />
@@ -125,6 +125,9 @@ const post = isLive('/blog') ? (await getPosts('en'))[0] : undefined;
     border-radius: var(--radius);
     background: var(--surface);
     transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.45s ease;
+  }
+  .frame.tall {
+    aspect-ratio: 1;
   }
   .card:hover .frame {
     transform: translateY(-4px);
