@@ -17,7 +17,10 @@ function server(limit: number) {
   return s;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('getJSON', () => {
   it('gets a burst of requests through without tripping the limit on open requests', async () => {
@@ -32,6 +35,29 @@ describe('getJSON', () => {
     let n = 0;
     vi.stubGlobal('fetch', async () => (n++ ? new Response('{"ok":true}') : new Response('{"reason":"Too many concurrent requests"}', { status: 429 })));
     expect(await getJSON('https://a.open-meteo.com/x')).toEqual({ ok: true });
+  });
+
+  it('drops a request that hangs and asks again', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    vi.stubGlobal('fetch', (_: string, o: { signal: AbortSignal }) =>
+      n++ ? Promise.resolve(new Response('{"ok":true}')) : new Promise((_, no) => o.signal.addEventListener('abort', () => no(new Error('dropped')))),
+    );
+    const got = getJSON('https://c.open-meteo.com/x');
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(n).toBe(1);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(n).toBe(2);
+    expect(await got).toEqual({ ok: true });
+  });
+
+  it('counts a request as open until its whole answer is in', async () => {
+    let open = 0;
+    let peak = 0;
+    const slowBody = async () => (await new Promise((r) => setTimeout(r, 5)), open--, { ok: true });
+    vi.stubGlobal('fetch', async () => ((peak = Math.max(peak, ++open)), { ok: true, status: 200, json: slowBody }));
+    await Promise.all(Array.from({ length: 12 }, (_, i) => getJSON(`https://d.open-meteo.com/x?i=${i}`)));
+    expect(peak).toBe(3);
   });
 
   it('gives up at once on a spent daily limit', async () => {
