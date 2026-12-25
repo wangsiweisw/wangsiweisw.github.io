@@ -14,7 +14,7 @@ for (let round = 0; round < 4; round++)
     await p.waitForFunction(() => document.querySelector('[data-chart] svg') && document.querySelector('[data-card] svg'), null, { timeout: 40000 }).catch(() => {});
     const s = await p.evaluate(() => {
       const q = (x) => document.querySelector(x);
-      return { chart: q('forecast-lab').city?.name, map: q('forecast-map').city?.name, scores: q('forecast-verify').city?.name, card: q('forecast-card').place?.name, drawn: !!q('[data-chart] svg'), cardDrawn: !!q('[data-card] svg') };
+      return { chart: q('forecast-lab').city?.name, map: q('forecast-map').city?.name, scores: q('forecast-verify').city?.name, card: q('forecast-card').place?.name, drawn: !!q('[data-chart] svg'), cardDrawn: !!q('[data-card] svg'), says: q('[data-chart] svg') ? '' : q('[data-chart]').textContent.trim() };
     });
     const ok = [s.chart, s.map, s.scores, s.card].every((x) => x === name) && s.drawn && s.cardDrawn && !errs.length;
     ok ? good++ : bad++;
