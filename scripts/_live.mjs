@@ -1,55 +1,72 @@
-// TEMPORARY, never merged: the live site (old code) against this build (new code). Same words on every card? How fast, how many requests?
-import { chromium } from 'playwright';
-const SITES = { live: 'https://siweiwang.me', new: 'http://localhost:4321' };
-const kinds = {
-  weather: 'lat=37.741&lon=-119.578&name=Yosemite+Valley&from=2026-12-26&to=2026-12-28',
-  flat: 'lat=41.05&lon=-73.54&name=Stamford&from=2026-12-27&to=2026-12-31',
-  sky: 'lat=41.66&lon=-77.82&name=Cherry+Springs+State+Park&mode=sky&from=2027-01-03',
-  race: 'lat=40.71&lon=-74.01&name=New+York&mode=race&from=2027-03-21&start=07:30&dist=half&goal=1:45:00',
-  soon: 'lat=40.71&lon=-74.01&name=New+York&mode=race&from=2027-01-02&start=08:00&dist=10k',
-  back: 'lat=37.741&lon=-119.578&name=Yosemite+Valley&from=2026-12-19&to=2026-12-22',
-};
-const words = {};
-let turn = Number(process.env.N) % 2;
-for (const [k, q] of Object.entries(kinds))
-  for (const s of turn++ % 2 ? ['new', 'live'] : ['live', 'new']) {
-    // a hung connection says nothing about our code: try again with a new browser
-    for (let go = 0; go < 4; go++) {
-      const b = await chromium.launch();
-      const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/New_York' })).newPage();
-      const t0 = Date.now();
-      let asked = 0;
-      let refused = 0;
-      let hung = 0;
-      const errs = [];
-      p.on('pageerror', (e) => errs.push(String(e).slice(0, 150)));
-      p.on('request', (r) => {
-        if (/open-meteo/.test(r.url())) asked++;
-      });
-      p.on('response', (r) => {
-        if (r.status() >= 400 && /open-meteo/.test(r.url())) refused++;
-      });
-      p.on('requestfailed', (r) => {
-        if (/open-meteo/.test(r.url())) hung++;
-      });
-      let first = null;
-      let done = null;
-      try {
-        await p.goto(`${SITES[s]}/forecast/?${q}&lang=zh#card`, { waitUntil: 'load', timeout: 30000 });
-        await p.waitForFunction(() => document.querySelector('[data-card] svg'), null, { timeout: 25000 });
-        first = Date.now() - t0;
-        await p.waitForFunction(() => !document.querySelector('[data-save]').disabled, null, { timeout: 25000 });
-        done = Date.now() - t0;
-        (words[k] ??= {})[s] = await p.evaluate(() => [...document.querySelectorAll('[data-card] svg text')].map((t) => t.textContent).join('|'));
-      } catch {}
-      if (done && !hung) console.log(`TIME ${s} ${k} first ${first} done ${done} asked ${asked} refused ${refused} ${errs.join(' ')}`);
-      await b.close();
-      await new Promise((r) => setTimeout(r, 4000));
-      if (done && !hung) break;
+// TEMPORARY, never merged: the weather card's questions about the past, asked four ways. Seconds until the usual weather is in, and until everything is.
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const A = 'https://archive-api.open-meteo.com/v1/archive';
+const P = 'https://previous-runs-api.open-meteo.com/v1/forecast';
+let refused = 0;
+let hung = 0;
+async function get(url) {
+  for (let i = 0; i < 4; i++) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const j = await r.json();
+      if (r.ok) return j;
+      refused++;
+      await nap(500 * 2 ** i);
+    } catch {
+      hung++;
     }
   }
-for (const [k, w] of Object.entries(words)) {
-  const [a, c] = [w.live?.split('|') ?? [], w.new?.split('|') ?? []];
-  const off = a.map((x, i) => (x === c[i] ? null : `${x} → ${c[i]}`)).filter(Boolean);
-  console.log(`TIME words ${k}: ${a.length} on the live card, ${c.length} on the new one, ${off.length} differ ${off.slice(0, 6).join(' ; ')}`);
+  return null;
+}
+function lanes(n) {
+  let running = 0;
+  const waiting = [];
+  return async (url) => {
+    if (running >= n) await new Promise((go) => waiting.push(go));
+    else running++;
+    try {
+      return await get(url);
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}
+const spans = Array.from({ length: 20 }, (_, i) => ({ start: `${2025 - i}-12-17`, end: `${2026 - i}-01-09` }));
+const seasons = [{ start: '2024-11-14', end: '2025-02-06' }, { start: '2025-11-14', end: '2026-02-06' }, { start: '2026-11-14', end: '2026-12-18' }];
+const lead = ['precipitation', 'temperature_2m'].flatMap((v) => [1, 2, 3, 5, 7].map((d) => `${v}_previous_day${d}`)).join(',');
+const url = (api, [lat, lon], ask, ss) => `${api}?latitude=${ss.map(() => lat)}&longitude=${ss.map(() => lon)}&timezone=auto&${ask}&start_date=${ss.map((s) => s.start)}&end_date=${ss.map((s) => s.end)}`;
+const cut = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, (i + 1) * n));
+const NORMAL = 'models=era5&hourly=temperature_2m,dew_point_2m,precipitation,snowfall';
+const TRUTH = 'models=era5&hourly=precipitation,temperature_2m';
+const MODELS = ['ecmwf_aifs025_single', 'ecmwf_ifs025', 'gfs_seamless'];
+const way = (years, together, nA, nP) => async (at) => {
+  const a = lanes(nA);
+  const p = nP ? lanes(nP) : a;
+  const t0 = Date.now();
+  let usual = 0;
+  const normals = Promise.all(cut(spans, years).map((ss) => a(url(A, at, NORMAL, ss)))).then(() => (usual = Date.now() - t0));
+  const past = Promise.all([...MODELS.flatMap((m) => cut(seasons, together).map((ss) => p(url(P, at, `models=${m}&hourly=${lead}`, ss)))), ...cut(seasons, together).map((ss) => a(url(A, at, TRUTH, ss)))]);
+  await Promise.all([normals, past]);
+  return [usual, Date.now() - t0];
+};
+const ways = {
+  'old: one by one, 3+3 lanes': way(1, 1, 3, 3),
+  'new: 5 years, 3 seasons, 4 lanes': way(5, 3, 4),
+  '5 years, seasons apart, 4 lanes': way(5, 1, 4),
+  '5 years, 3 seasons, 5 lanes': way(5, 3, 5),
+};
+const places = [[37.74, -119.58], [41.05, -73.54], [47.61, -122.33], [39.74, -104.99], [44.98, -93.27], [33.45, -112.07]];
+const N = Number(process.env.N);
+await get(url(A, [40, -75], TRUTH, seasons.slice(0, 1)));
+await get(url(P, [40, -75], `models=gfs_seamless&hourly=${lead}`, seasons.slice(0, 1)));
+const names = Object.keys(ways);
+for (let k = 0; k < 8; k++) {
+  const name = names[(k + N) % 4];
+  const at = places[(k + (k >> 2) + N) % 6];
+  refused = hung = 0;
+  const [usual, all] = await ways[name](at);
+  if (!hung) console.log(`TIME way ${name} | usual ${usual} all ${all} refused ${refused}`);
+  await nap(14000);
 }
