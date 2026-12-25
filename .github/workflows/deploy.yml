@@ -35,10 +35,8 @@ jobs:
       - name: Look at the live site (temporary, never merged)
         run: |
           pnpm exec playwright install --with-deps chromium
-          pnpm build > /tmp/build.txt 2>&1 || tail -40 /tmp/build.txt
-          (pnpm exec astro preview --port 4321 > /tmp/preview.txt 2>&1 &)
-          sleep 6
-          node scripts/_live.mjs
+          sudo apt-get install -y tcpdump > /dev/null 2>&1 || true
+          N=${{ matrix.n }} node scripts/_live.mjs
 
   deploy:
     needs: build
