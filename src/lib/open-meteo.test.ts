@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getJSON, getSpans } from './open-meteo';
+import { getJSON, getSpans, onHold } from './open-meteo';
 
 /** A stand-in server that refuses anything past `limit` open requests, like the free tier. */
 function server(limit: number) {
@@ -17,7 +17,10 @@ function server(limit: number) {
   return s;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('getJSON', () => {
   it('gets a burst of requests through without tripping the limit on open requests', async () => {
@@ -42,6 +45,19 @@ describe('getJSON', () => {
     let n = 0;
     vi.stubGlobal('fetch', async () => (n++ ? new Response('{"ok":true}') : new Response('{"reason":"Too many concurrent requests"}', { status: 429 })));
     expect(await getJSON('https://a.open-meteo.com/x')).toEqual({ ok: true });
+  });
+
+  it('waits for the next minute when this one is used up, and says how long that is', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    vi.stubGlobal('fetch', async () => (n++ ? new Response('{"ok":true}') : new Response('{"reason":"Minutely API request limit exceeded. Please try again in one minute."}', { status: 429 })));
+    const told: number[] = [];
+    onHold((seconds) => told.push(seconds));
+    const got = getJSON('https://c.open-meteo.com/x');
+    await vi.advanceTimersByTimeAsync(62_000);
+    expect(await got).toEqual({ ok: true });
+    expect(told).toHaveLength(1);
+    expect(told[0] >= 5 && told[0] <= 65).toBe(true);
   });
 
   it('gives up at once on a spent daily limit', async () => {
