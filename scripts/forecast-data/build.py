@@ -1,14 +1,16 @@
-"""Forecast map data: the latest AIFS, IFS and GFS runs, cropped around each city in src/data/forecast-cities.json.
+"""Forecast map data from the latest AIFS, IFS and GFS runs: 0.5° around each city in src/data/forecast-cities.json, and
+1° for the rest of the world, so any searched place gets every map layer.
 
-    python scripts/forecast-data/build.py [--out public/fx] [--cities nyc,london] [--hours 240]
+    python scripts/forecast-data/build.py [--out public/fx] [--cities nyc,london] [--hours 240] [--no-world]
 
 Runs in CI before `astro build` (see .github/workflows/deploy.yml). Sources, all open data with no request quotas:
   - ECMWF AIFS and IFS (CC BY 4.0) from ECMWF's open-data server (or its AWS mirror)
   - NOAA GFS (public domain) from the NOAA open-data bucket on AWS
 Only the needed fields are downloaded (byte ranges from each file's index).
 
-Output, per city / model / field: one 8-bit grayscale PNG with every 6-hourly step stacked vertically (row block i =
-step i), plus manifest.json with the grid, run times and how to turn pixel values back into numbers.
+Output, per area / model / field: one 8-bit grayscale PNG with every 6-hourly step stacked vertically (row block i =
+step i). An area is a city's region or one tile of the world. manifest.json (cities) and world.json (tiles) hold the
+grids, run times and how to turn pixel values back into numbers.
 """
 
 from __future__ import annotations
@@ -36,6 +38,8 @@ ECMWF = ECMWF_HOSTS[0]
 GFS = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
 RES = 0.5  # degrees: the 0.25° source, every other point (plenty for a regional map, a quarter of the bytes)
 STEP = 6  # hours between frames (AIFS's native step)
+# the whole world but Antarctica at 1° (0.5° would be about 200 MB a refresh), in tiles so a map only loads what it shows
+WORLD = {"n": 80, "w": -180, "rows": 156, "cols": 360, "res": 1.0, "tile": [26, 36]}
 
 # field -> how each model names it
 FIELDS = {
@@ -159,8 +163,8 @@ def decode(msg: bytes) -> tuple[np.ndarray, float, float, str]:
 
 
 def crop(field: np.ndarray, lat0: float, lon0: float, box: dict) -> np.ndarray:
-    lats = np.arange(box["n"], box["s"] - 1e-6, -RES)
-    lons = np.arange(box["w"], box["e"] + 1e-6, RES)
+    lats = box["n"] - box["res"] * np.arange(box["rows"])
+    lons = box["w"] + box["res"] * np.arange(box["cols"])
     rows = np.rint((lat0 - lats) / 0.25).astype(int)
     cols = np.rint(((lons - lon0) % 360) / 0.25).astype(int) % field.shape[1]
     return field[np.ix_(rows, cols)]
@@ -171,12 +175,13 @@ def region(city: dict) -> dict:
     lat_half = 15
     lon_half = min(45, 20 / math.cos(math.radians(city["lat"])))
     snap = lambda x, f: f(x / RES) * RES  # noqa: E731
-    return {
+    b = {
         "s": snap(max(-80, city["lat"] - lat_half), math.floor),
         "n": snap(min(80, city["lat"] + lat_half), math.ceil),
         "w": snap(city["lon"] - lon_half, math.floor),
         "e": snap(city["lon"] + lon_half, math.ceil),
     }
+    return {**b, "res": RES, "rows": round((b["n"] - b["s"]) / RES) + 1, "cols": round((b["e"] - b["w"]) / RES) + 1}
 
 
 # --- packing ----------------------------------------------------------------------------------------------------
@@ -207,7 +212,44 @@ def pack(frames: list[np.ndarray], sqrt: bool) -> tuple[Image.Image, float, floa
     else:
         norm = (stack - lo) / max(hi - lo, 1e-6)
     px = np.rint(np.nan_to_num(norm) * 255).astype(np.uint8)
-    return Image.fromarray(px.reshape(-1, px.shape[2]), mode="L"), round(lo, 3), round(hi, 3)
+    return Image.fromarray(px.reshape(-1, px.shape[2])), round(lo, 3), round(hi, 3)
+
+
+def layers(model: str, raw: dict[str, list[np.ndarray]]) -> dict[str, list[np.ndarray]]:
+    """What the map shows, from one area's raw fields: name -> frames."""
+    # precipitation per 6 h from the running total; the last frame of the total is the 10-day sum
+    total = raw["tp"]
+    per_step = [np.zeros_like(total[0])] + [np.clip(b - a, 0, None) for a, b in zip(total, total[1:])]
+    # sunlight as the mean over each 6 h, W/m² (from ECMWF's running total of J/m²)
+    sw = raw["ssrd"]
+    if model != "gfs":
+        sw = [np.zeros_like(sw[0])] + [np.clip(b - a, 0, None) / (STEP * 3600) for a, b in zip(sw, sw[1:])]
+    return {
+        **{n: raw[n] for n in ("t2m", "u10", "v10", "msl", "z500", "tcc", "lcc", "mcc", "hcc", "tcw", "d2m")},
+        # jet-stream speed at 250 hPa, km/h
+        "jet": [np.hypot(u, v) for u, v in zip(raw["u250"], raw["v250"])],
+        "tp6": per_step,
+        "tptot": [total[-1]],
+        "sw": sw,
+    }
+
+
+SQRT = ("tp6", "tptot")  # fields packed by square root, so light rain keeps its detail
+
+
+def tiles(fields: dict[str, list[np.ndarray]], folder: Path, model: str) -> dict:
+    """Cut the world's layers into tiles, numbered west to east from the north: <model>-<field>-<tile>.png."""
+    folder.mkdir(exist_ok=True)
+    th, tw = WORLD["tile"]
+    out = {}
+    for name, frames in fields.items():
+        ranges = []
+        for k, (r, c) in enumerate((r, c) for r in range(0, WORLD["rows"], th) for c in range(0, WORLD["cols"], tw)):
+            img, lo, hi = pack([f[r : r + th, c : c + tw] for f in frames], sqrt=name in SQRT)
+            img.save(folder / f"{model}-{name}-{k}.png", optimize=True)
+            ranges.append([lo, hi])
+        out[name] = {"scale": "sqrt" if name in SQRT else "linear", "range": ranges}
+    return out
 
 
 def main() -> None:
@@ -216,6 +258,7 @@ def main() -> None:
     ap.add_argument("--cities", default="")
     ap.add_argument("--hours", type=int, default=240)
     ap.add_argument("--models", default="aifs,ifs,gfs")
+    ap.add_argument("--no-world", action="store_true", help="cities only")
     args = ap.parse_args()
 
     cities = json.loads((ROOT / "src" / "data" / "forecast-cities.json").read_text())
@@ -230,9 +273,11 @@ def main() -> None:
         "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"),
         "res": RES,
         "steps": steps,
-        "cities": {cid: {**b, "rows": round((b["n"] - b["s"]) / RES) + 1, "cols": round((b["e"] - b["w"]) / RES) + 1} for cid, b in boxes.items()},
+        "cities": {cid: {k: b[k] for k in ("s", "n", "w", "e", "rows", "cols")} for cid, b in boxes.items()},
         "models": {},
     }
+    world: dict = {"generated": manifest["generated"], "steps": steps, **WORLD, "models": {}}
+    areas = boxes if args.no_world else {**boxes, "world": WORLD}
 
     # AIFS and IFS should share a run so "AIFS − IFS" compares like with like
     global ECMWF
@@ -246,9 +291,6 @@ def main() -> None:
 
     for model, run in runs.items():
         t0 = time.time()
-        # field -> city -> list of frames
-        frames: dict[str, dict[str, list[np.ndarray]]] = {f: {c: [] for c in boxes} for f in FIELDS}
-
         # every (step, field) download in one queue: indexes first, then the fields, many at a time
         workers = 16 if model == "gfs" else 8
         with cf.ThreadPoolExecutor(workers) as pool:
@@ -257,49 +299,40 @@ def main() -> None:
             def fetch(job):
                 step, name, url, rng = job
                 vals, lat0, lon0, units = decode(get(url, rng))
-                return step, name, {cid: to_units(name, units, crop(vals, lat0, lon0, box)) for cid, box in boxes.items()}
+                return step, name, {a: to_units(name, units, crop(vals, lat0, lon0, box)).astype(np.float32) for a, box in areas.items()}
 
             jobs = [(st, name, url, rng) for st, p in parts.items() for name, (url, rng) in p.items()]
             results: dict[int, dict] = {st: {} for st in steps}
             for step, name, got in pool.map(fetch, jobs):
                 results[step][name] = got
-        for step in steps:
-            for name in FIELDS:
-                for cid in boxes:
-                    if name in results[step]:
-                        frames[name][cid].append(results[step][name][cid])
-                    else:  # no precipitation total at step 0
-                        frames[name][cid].append(np.zeros_like(results[step]["t2m"][cid]))
+
+        def raw(area: str) -> dict[str, list[np.ndarray]]:
+            # no precipitation total at step 0
+            return {f: [results[st][f][area] if f in results[st] else np.zeros_like(results[st]["t2m"][area]) for st in steps] for f in FIELDS}
 
         files = {}
         for cid in boxes:
-            # precipitation per 6 h from the running total; the last frame of the total is the 10-day sum
-            total = frames["tp"][cid]
-            per_step = [np.zeros_like(total[0])] + [np.clip(b - a, 0, None) for a, b in zip(total, total[1:])]
-            # sunlight as the mean over each 6 h, W/m² (from ECMWF's running total of J/m²)
-            sw = frames["ssrd"][cid]
-            if model != "gfs":
-                sw = [np.zeros_like(sw[0])] + [np.clip(b - a, 0, None) / (STEP * 3600) for a, b in zip(sw, sw[1:])]
-            fields = {
-                **{n: frames[n][cid] for n in ("t2m", "u10", "v10", "msl", "z500", "tcc", "lcc", "mcc", "hcc", "tcw", "d2m")},
-                # jet-stream speed at 250 hPa, km/h
-                "jet": [np.hypot(u, v) for u, v in zip(frames["u250"][cid], frames["v250"][cid])],
-                "tp6": per_step,
-                "tptot": [total[-1]],
-                "sw": sw,
-            }
-            for name, fr in fields.items():
-                img, lo, hi = pack(fr, sqrt=name in ("tp6", "tptot"))
+            (out / cid).mkdir(exist_ok=True)
+            for name, fr in layers(model, raw(cid)).items():
+                img, lo, hi = pack(fr, sqrt=name in SQRT)
                 path = f"{cid}/{model}-{name}.png"
-                (out / cid).mkdir(exist_ok=True)
                 img.save(out / path, optimize=True)
-                files[f"{cid}/{name}"] = {"file": path, "lo": lo, "hi": hi, "scale": "sqrt" if name in ("tp6", "tptot") else "linear"}
+                files[f"{cid}/{name}"] = {"file": path, "lo": lo, "hi": hi, "scale": "sqrt" if name in SQRT else "linear"}
         manifest["models"][model] = {"run": run.isoformat(timespec="minutes"), "files": files}
+        if not args.no_world:
+            try:
+                fields = tiles(layers(model, raw("world")), out / "world", model)
+                world["models"][model] = {"run": run.isoformat(timespec="minutes"), "fields": fields}
+            except Exception as e:  # the city maps don't depend on this
+                print(f"world tiles for {model} failed: {e!r}", file=sys.stderr)
         print(f"{model} {run:%Y-%m-%d %Hz}: {len(steps)} steps in {time.time() - t0:.0f}s", file=sys.stderr)
 
     (out / "manifest.json").write_text(json.dumps(manifest, separators=(",", ":")))
-    size = sum(p.stat().st_size for p in out.rglob("*.png"))
-    print(f"wrote {out} ({size / 1e6:.1f} MB)", file=sys.stderr)
+    if len(world["models"]) == len(runs):
+        (out / "world.json").write_text(json.dumps(world, separators=(",", ":")))
+    for what, folder in (("cities", [out / c for c in boxes]), ("world", [out / "world"])):
+        size = sum(p.stat().st_size for d in folder for p in d.rglob("*.png"))
+        print(f"wrote {what}: {size / 1e6:.1f} MB", file=sys.stderr)
 
 
 if __name__ == "__main__":

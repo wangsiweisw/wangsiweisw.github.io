@@ -5,7 +5,7 @@ import type * as Leaflet from 'leaflet';
 import { WindParticles } from './wind-particles';
 import { contours, extrema, upsample } from './contours';
 import { darkness, moonPhase } from './astro';
-import { regionFor, sourceFor, type City, type FieldName, type FxSource, type ModelKey } from './fx-data';
+import { extent, regionFor, sourceFor, type Box, type City, type FieldName, type FxSource, type ModelKey } from './fx-data';
 
 type Layer = 'temp' | 'precip' | 'wind' | 'sun' | 'cloud' | 'stars' | 'z500' | 'total' | 'diff';
 
@@ -200,15 +200,7 @@ class ForecastMap extends HTMLElement {
     const L = this.L;
     const c = this.city;
     this.map.invalidateSize();
-    const area = regionFor(c);
-    // drag and zoom freely inside the region, but never past the data (a hair inside, so no edge peeks through)
-    const bounds = L.latLngBounds([area.s, area.w], [area.n, area.e]).pad(-0.02);
-    this.map.setMaxBounds(undefined as any);
-    this.map.setMinZoom(0);
-    const cover = this.map.getBoundsZoom(bounds, true);
-    this.map.setMinZoom(cover);
-    this.map.setMaxBounds(bounds);
-    this.map.setView([c.lat, c.lon], cover + 1, { animate: false });
+    this.frameRegion(regionFor(c));
     this.dot?.remove();
     this.dot = L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: '<div class="city-dot"></div>', iconSize: [10, 10] }), interactive: false }).addTo(this.map);
 
@@ -219,6 +211,8 @@ class ForecastMap extends HTMLElement {
     if (token !== this.token) return;
     if (!src) return this.status('Couldn’t load the map data. The free weather service may be busy.', () => this.load());
     this.src = src;
+    // near a listed city the data is that city's region, not one centered here
+    this.frameRegion(extent(src));
     // layers that need the precomputed data
     for (const b of this.querySelectorAll<HTMLElement>('[data-pre-only]')) b.hidden = src.kind !== 'pre';
     if (src.kind !== 'pre' && (PRE_ONLY.includes(this.layer) || this.isobars)) {
@@ -234,6 +228,17 @@ class ForecastMap extends HTMLElement {
     this.t = src.time.reduce((best, t, i) => (Math.abs(t - now) < Math.abs(src.time[best] - now) ? i : best), 0);
     this.runNote();
     await this.update();
+  }
+
+  /** Center the place, and let the map be dragged and zoomed inside a region but never past it (a hair inside, so no edge peeks through). */
+  frameRegion(area: Box) {
+    const bounds = this.L.latLngBounds([area.s, area.w], [area.n, area.e]).pad(-0.02);
+    this.map.setMaxBounds(undefined as any);
+    this.map.setMinZoom(0);
+    const cover = this.map.getBoundsZoom(bounds, true);
+    this.map.setMinZoom(cover);
+    this.map.setMaxBounds(bounds);
+    this.map.setView([this.city.lat, this.city.lon], cover + 1, { animate: false });
   }
 
   /** the fields the current view needs */
@@ -306,7 +311,7 @@ class ForecastMap extends HTMLElement {
     const fmt = (t: number) => `${new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} ${String(new Date(t).getUTCHours()).padStart(2, '0')}z`;
     const r = src.runs;
     const ec = r.aifs ?? r.ifs;
-    el.textContent = `Runs: AIFS and IFS ${ec ? fmt(ec) : '—'}, GFS ${r.gfs ? fmt(r.gfs) : '—'} · refreshed a few times a day · 0.5° grid`;
+    el.textContent = `Runs: AIFS and IFS ${ec ? fmt(ec) : '—'}, GFS ${r.gfs ? fmt(r.gfs) : '—'} · refreshed a few times a day · ${src.res}° grid`;
   }
 
   get metric() {
