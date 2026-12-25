@@ -4,7 +4,7 @@ import { addDays, daysBetween } from './stats';
 
 const WD = { en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], zh: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export const ZH_NUM = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十'];
+const ZH_NUM = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十'];
 
 const dow = (iso: string) => new Date(`${iso}T12:00:00Z`).getUTCDay();
 export const md = (iso: string, lang: Lang) => (lang === 'zh' ? `${+iso.slice(5, 7)}/${+iso.slice(8)}` : `${MON[+iso.slice(5, 7) - 1]} ${+iso.slice(8)}`);

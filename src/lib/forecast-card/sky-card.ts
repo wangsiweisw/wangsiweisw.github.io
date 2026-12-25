@@ -3,7 +3,7 @@ import { clockFor } from './clock';
 import type { Lang } from './fetch';
 import { C, INNER, LAB, Sheet, r1, type Drawn, type Fonts, type Measure, type Units } from './draw';
 import { CLEAR, type SkyData } from './sky';
-import { T as W, ZH_NUM, dayLabel, disagreement, md, weekday } from './text';
+import { T as W, dayLabel, disagreement, md, weekday } from './text';
 
 const T = {
   en: {
@@ -12,8 +12,8 @@ const T = {
     noDark: "it doesn't get dark",
     na: 'no forecast this far out',
     odds: (p: number) =>
-      p >= 95 ? 'almost certainly clear' : p <= 5 ? 'almost certainly clouded out' : `${p >= 75 ? 'good odds' : p >= 50 ? 'worth a try' : p >= 25 ? 'a long shot' : 'probably clouded out'}, about a ${Math.round(p / 10)} in 10 chance of clear sky`,
-    best: (a: string, b: string) => `Best from ${a} to ${b}`,
+      p >= 95 ? 'almost certainly clear' : p <= 5 ? 'almost certainly clouded out' : `${p >= 75 ? 'good odds' : p >= 50 ? 'worth a try' : p >= 25 ? 'a long shot' : 'probably clouded out'}, ${p}% chance of clear sky`,
+    best: (a: string, b: string, p: number) => (p < 25 ? `If you go: ${a} to ${b}` : `Best from ${a} to ${b}`),
     models: (list: string) => `Members with a clear sky in those hours: ${list}.`,
     layers: { low: 'What cloud there is sits low, and low cloud hides everything.', mid: 'What cloud there is sits at middle height, and that usually hides the stars.', high: 'What cloud there is is mostly high and thin: bright stars and bright meteors can still show through.' },
     moon: {
@@ -57,8 +57,8 @@ const T = {
     noDark: '整夜不黑',
     na: '预报还到不了',
     odds: (p: number) =>
-      p >= 95 ? '几乎肯定是晴空' : p <= 5 ? '几乎肯定被云盖住' : `${p >= 75 ? '很有希望' : p >= 50 ? '值得一试' : p >= 25 ? '机会不大' : '多半被云盖住'}，大约${ZH_NUM[Math.max(1, Math.round(p / 10))]}成把握是晴空`,
-    best: (a: string, b: string) => `最佳 ${a}–${b}`,
+      p >= 95 ? '几乎肯定是晴空' : p <= 5 ? '几乎肯定被云盖住' : `${p >= 75 ? '很有希望' : p >= 50 ? '值得一试' : p >= 25 ? '机会不大' : '多半被云盖住'}，${p}% 的把握是晴空`,
+    best: (a: string, b: string, p: number) => (p < 25 ? `要去的话 ${a}–${b}` : `最佳 ${a}–${b}`),
     models: (list: string) => `那几个小时是晴空的成员比例：${list}。`,
     layers: { low: '有云的话主要是低云，会全部挡住。', mid: '有云的话主要是中云，多半会挡住星星。', high: '有云的话主要是薄薄的高云，亮星和亮流星还能透出来。' },
     moon: {
@@ -145,7 +145,7 @@ export function renderSky(d: SkyData, lang: Lang, units: Units, measure: Measure
   // --- wording ---
   const when = L.when(night.date);
   const colon = zh ? '：' : ': ';
-  const headline = !night.dark.length ? [`${when}${colon}${L.noDark}`] : !best ? [`${when}${colon}${L.na}`] : [`${when}${colon}${L.odds(best.p)}`, L.best(clock(best.from), clock(best.to))];
+  const headline = !night.dark.length ? [`${when}${colon}${L.noDark}`] : !best ? [`${when}${colon}${L.na}`] : [`${when}${colon}${L.odds(best.p)}`, L.best(clock(best.from), clock(best.to), best.p)];
   const lede: string[] = [];
   const then = d.models.map((m) => {
     const v = idx.map((i) => m.byHour[night.hours[i].ms]).filter((x) => x != null);
@@ -157,10 +157,14 @@ export function renderSky(d: SkyData, lang: Lang, units: Units, measure: Measure
     lede.push(disagreement(known, lang));
     if (d.missing.length) lede.push(zh ? `${d.missing.join('、')} 这次没拿到，没有算进来。` : `${d.missing.join(' and ')} couldn't be loaded this time.`);
     if (d.runs) {
-      const layer = (['low', 'mid', 'high'] as const).map((k) => [k, d.runs!.map((r) => mean(r[k])).filter((x): x is number => x != null)] as const);
-      const avg = layer.map(([k, v]) => [k, v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0] as const);
-      const top = avg.reduce((a, b) => (b[1] > a[1] ? b : a));
-      if (top[1] >= 25) lede.push(L.layers[top[0]]);
+      const cover = (k: 'low' | 'mid' | 'high') => {
+        const v = d.runs!.map((r) => mean(r[k])).filter((x): x is number => x != null);
+        return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0;
+      };
+      // low and middle cloud hides the sky; only when there's little of either does it matter that the rest is thin
+      const [low, mid] = [cover('low'), cover('mid')];
+      if (Math.max(low, mid) >= 25) lede.push(L.layers[low >= mid ? 'low' : 'mid']);
+      else if (cover('high') >= 25) lede.push(L.layers.high);
     }
     const up = idx.some((i) => night.hours[i].moon > 0);
     lede.push(lit < 5 ? L.moon.none : !up ? L.moon.down : lit < 25 ? L.moon.thin(lit) : L.moon.up(lit));
