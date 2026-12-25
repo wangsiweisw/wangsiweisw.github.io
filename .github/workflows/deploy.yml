@@ -20,6 +20,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -31,6 +35,9 @@ jobs:
       - name: Look at the live site (temporary, never merged)
         run: |
           pnpm exec playwright install --with-deps chromium
+          pnpm build > /tmp/build.txt 2>&1 || tail -40 /tmp/build.txt
+          (pnpm exec astro preview --port 4321 > /tmp/preview.txt 2>&1 &)
+          sleep 6
           node scripts/_live.mjs
 
   deploy:
