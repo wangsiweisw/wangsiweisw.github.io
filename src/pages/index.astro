@@ -1,5 +1,5 @@
 ---
-// Home: hero from site.yaml. Section teasers arrive in Phase 6.
+// Home: hero from site.yaml, then one teaser per section.
 import Base from '../layouts/Base.astro';
 import { site } from '../lib/site';
 import { isLive } from '../data/nav';
@@ -9,6 +9,7 @@ import IsobarField from '../components/IsobarField.astro';
 import PrecipField from '../components/PrecipField.astro';
 import WeatherCard from '../components/WeatherCard.astro';
 import TempBand from '../components/TempBand.astro';
+import Lately from '../components/Lately.astro';
 
 const fx = new Set(site.heroEffects);
 
@@ -109,6 +110,7 @@ const [before, after] = site.positioningEmphasis
       </p>
     </div>
   </section>
+  <Lately />
 </Base>
 
 <style>
