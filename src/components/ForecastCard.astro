@@ -62,6 +62,7 @@
   import { RACE, coords, readLink, writeLink, type Mode } from '../lib/forecast-card/link';
   import { md } from '../lib/forecast-card/text';
   import { formatDuration } from '../lib/weather/units';
+  import { onHold } from '../lib/open-meteo';
   import { currentCity } from '../scripts/fx-place';
 
   /** Draws the card as it stands, in whatever language and units are picked. */
@@ -143,6 +144,7 @@
       } as Record<Mode, string>,
       idle: 'Scroll here to build a card for the place above.',
       loading: (p: string) => `Building a card for ${p}…`,
+      hold: (s: number) => `The free weather service allows only so many requests a minute. Carrying on in about ${s} seconds.`,
       failed: 'Could not load the forecasts right now (the free weather service may be busy). Try again in a bit.',
       saving: 'Drawing the image…',
       saved: 'Saved.',
@@ -176,6 +178,7 @@
       } as Record<Mode, string>,
       idle: '滚动到这里，为上面选的地方生成卡片。',
       loading: (p: string) => `正在为 ${p} 生成卡片…`,
+      hold: (s: number) => `免费的天气服务每分钟有限额，大约 ${s} 秒后接着加载。`,
       failed: '暂时拿不到预报（免费的天气服务可能太忙），过一会儿再试。',
       saving: '正在生成图片…',
       saved: '已保存。',
@@ -256,6 +259,8 @@
         this.refresh();
       });
       document.addEventListener('unitschange', () => this.draw());
+      // nothing drawn yet: say why. Later on, the card itself says what is still loading
+      onHold((s) => this.started && !this.done && !this.paint && this.status(UI[this.lang].hold(s)));
 
       if (link.zh) this.setLang('zh', false);
       if (link.from) {
