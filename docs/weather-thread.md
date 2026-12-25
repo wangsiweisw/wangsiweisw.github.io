@@ -34,6 +34,13 @@ flavor only, no forecasting claims, no secrets, nothing stored server-side, attr
 - Normals: 1991–2020 daily values; temperature averaged by month, precipitation totalled per month then averaged.
 - Dew point from humidity: Magnus formula (Alduchov & Eskridge 1996 coefficients).
 
+## Race-day tool: where it lives
+
+Built in December 2026 as the "Race day" card on `/forecast` (`src/lib/forecast-card/race.ts`, `race-card.ts`), beside the
+other forecast cards, instead of a page of its own: any place, any date up to a year ahead, start time, distance and goal.
+It keeps the method above, and within two weeks of the race adds the AIFS, IFS and GEFS ensembles, each on its own. No races
+are listed by name, so there are no dates to confirm.
+
 ## Owner answers so far
 
 - Compliance: owner's call is that the site's hobby content is unrelated to work; plan guardrails still apply.

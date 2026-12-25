@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, loadCard, localToday } from './fetch';
 import { loadBack, total } from './back';
+import { loadRace } from './race';
 import { loadSky } from './sky';
 
 const live = process.env.GITHUB_EVENT_NAME === 'pull_request' || !!process.env.LIVE;
@@ -31,6 +32,10 @@ describe.runIf(live)('against the real Open-Meteo', () => {
   report('night-sky card', async () => {
     const d = await loadSky(place, addDays(today, 3), () => {});
     return `models ${d.models.map((m) => `${m.name} ${m.byNight[d.night.date]}%`).join(', ')}; missing ${d.missing.join(', ') || 'none'}; cloud layers from ${d.runs?.map((r) => r.name).join(', ') ?? d.runsStatus}; usual ${d.normal}%`;
+  });
+  report('race day', async () => {
+    const d = await loadRace({ name: 'New York', lat: 40.71, lon: -74.01 }, addDays(today, 9), { start: '08:00', dist: 'half', goal: 5784 }, () => {});
+    return `${d.models.map((m) => `${m.name} ${m.side.t.p50.toFixed(1)}°C, dew point ${m.side.td.p50.toFixed(1)}, rain ${m.side.rain}%`).join('; ')}; missing ${d.missing.join(', ') || 'none'}; usual ${d.past ? `${d.past.t.p50.toFixed(1)}°C over ${d.past.n} days, rain ${d.past.rain}%` : d.pastStatus}`;
   });
   report('look back', async () => {
     const d = await loadBack(place, addDays(today, -4), addDays(today, -2), () => {});

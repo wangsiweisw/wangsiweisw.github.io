@@ -1,7 +1,7 @@
 ---
 // Forecast card: a shareable picture for the place picked in the lab (city chip, search or map click) and a date. It can
 // be about the weather (ensemble chances, highs and lows against normal, how past forecasts did here), about a clear
-// night for stars, or a look back at how forecasts for days gone by turned out. Built in the browser from Open-Meteo (src/lib/forecast-card), drawn as one SVG, saved as a PNG.
+// night for stars, the hours of a race, or a look back at how forecasts for days gone by turned out. Built in the browser from Open-Meteo (src/lib/forecast-card), drawn as one SVG, saved as a PNG.
 // English or Chinese.
 ---
 
@@ -9,12 +9,26 @@
   <div class="chips modes" role="group" aria-label="What the card is about">
     <button type="button" class="chip" data-mode="weather" aria-pressed="true"><span data-l="weather">Weather</span></button>
     <button type="button" class="chip" data-mode="sky" aria-pressed="false"><span data-l="sky">Night sky</span></button>
+    <button type="button" class="chip" data-mode="race" aria-pressed="false"><span data-l="race">Race day</span></button>
     <button type="button" class="chip" data-mode="back" aria-pressed="false"><span data-l="back">Look back</span></button>
   </div>
   <div class="controls">
     <div class="dates">
       <label class="date"><span data-from-label>From</span> <input type="date" data-from /></label>
       <label class="date" data-to-box><span data-l="to">to</span> <input type="date" data-to /></label>
+    </div>
+    <div class="dates" data-race hidden>
+      <label class="date"><span data-l="startAt">Start</span> <input type="time" data-start /></label>
+      <label class="date">
+        <span data-l="distance">Distance</span>
+        <select data-dist>
+          <option value="5k" data-l="d5k">5K</option>
+          <option value="10k" data-l="d10k">10K</option>
+          <option value="half" data-l="dhalf">Half marathon</option>
+          <option value="full" data-l="dfull">Marathon</option>
+        </select>
+      </label>
+      <label class="date"><span data-l="goal">Goal</span> <input type="text" inputmode="numeric" size="7" placeholder="1:45:00" autocomplete="off" data-goal /></label>
     </div>
     <div class="chips" role="group" aria-label="Card language">
       <button type="button" class="chip" data-lang="en" aria-pressed="true">English</button>
@@ -37,11 +51,14 @@
   import { renderCard } from '../lib/forecast-card/render';
   import { SKY_HORIZON, loadSky } from '../lib/forecast-card/sky';
   import { renderSky } from '../lib/forecast-card/sky-card';
+  import { RACE_HORIZON, loadRace, parseGoal, type Distance, type Race } from '../lib/forecast-card/race';
+  import { renderRace } from '../lib/forecast-card/race-card';
   import { BACK_START, loadBack } from '../lib/forecast-card/back';
   import { renderBack } from '../lib/forecast-card/back-card';
   import { canvasMeasure, cardPng, pageFonts, saveOrShare } from '../lib/forecast-card/export';
-  import { coords, readLink, writeLink, type Mode } from '../lib/forecast-card/link';
+  import { RACE, coords, readLink, writeLink, type Mode } from '../lib/forecast-card/link';
   import { md } from '../lib/forecast-card/text';
+  import { formatDuration } from '../lib/weather/units';
 
   /** Draws the card as it stands, in whatever language and units are picked. */
   type Painter = (lang: Lang, units: Units, measure: Measure, fonts: Fonts) => Drawn;
@@ -59,7 +76,7 @@
       /** the dates to start with */
       start: () => [from: string, to: string];
       /** `show` is called each time there's more to draw, with the dates the card settled on */
-      load: (place: Place, from: string, to: string, show: (paint: Painter, from: string, to: string) => void) => Promise<unknown>;
+      load: (place: Place, from: string, to: string, show: (paint: Painter, from: string, to: string) => void, race: Race) => Promise<unknown>;
     }
   > = {
     weather: {
@@ -77,6 +94,13 @@
       start: () => [tonight(), tonight()],
       load: (place, night, _, show) => loadSky(place, night, (d) => show((...a) => renderSky(d, ...a), d.night.date, d.night.date)),
     },
+    race: {
+      range: false,
+      first: localToday,
+      last: () => addDays(localToday(), RACE_HORIZON),
+      start: () => [addDays(localToday(), 7), addDays(localToday(), 7)],
+      load: (place, date, _, show, race) => loadRace(place, date, race, (d) => show((...a) => renderRace(d, ...a), d.date, d.date)),
+    },
     back: {
       range: true,
       first: () => BACK_START,
@@ -90,8 +114,17 @@
     en: {
       weather: 'Weather',
       sky: 'Night sky',
+      race: 'Race day',
       back: 'Look back',
-      fromLabel: { weather: 'From', sky: 'Night of', back: 'From' } as Record<Mode, string>,
+      fromLabel: { weather: 'From', sky: 'Night of', race: 'Date', back: 'From' } as Record<Mode, string>,
+      startAt: 'Start',
+      distance: 'Distance',
+      d5k: '5K',
+      d10k: '10K',
+      dhalf: 'Half marathon',
+      dfull: 'Marathon',
+      goal: 'Goal',
+      badGoal: 'That goal time doesn’t fit the distance. Try something like 1:45:00.',
       to: 'to',
       tooLong: `Up to ${MAX_RANGE} days at a time.`,
       past: (when: string, all: boolean) => `This link was for ${when}, which has ${all ? '' : 'partly '}passed. Showing the forecast from today on instead.`,
@@ -108,8 +141,17 @@
     zh: {
       weather: '天气',
       sky: '观星',
+      race: '比赛日',
       back: '对答案',
-      fromLabel: { weather: '从', sky: '哪天晚上', back: '从' } as Record<Mode, string>,
+      fromLabel: { weather: '从', sky: '哪天晚上', race: '日期', back: '从' } as Record<Mode, string>,
+      startAt: '起跑',
+      distance: '距离',
+      d5k: '5 公里',
+      d10k: '10 公里',
+      dhalf: '半马',
+      dfull: '全马',
+      goal: '目标',
+      badGoal: '这个目标时间和距离对不上，可以写成 1:45:00 这样。',
       to: '到',
       tooLong: `一次最多 ${MAX_RANGE} 天。`,
       past: (when: string, all: boolean) => `这个链接是 ${when} 的，${all ? '' : '有一部分'}已经过去了。下面是从今天开始的预报。`,
@@ -131,6 +173,7 @@
     lang: Lang = 'en';
     from = '';
     to = '';
+    race: Race = RACE;
     /** the visitor has chosen dates: keep them when the kind of card changes */
     dated = false;
     /** the dates each kind of card last had */
@@ -149,6 +192,7 @@
       const link = readLink(location.search);
       // a weather card opened after its dates turns into a look back at them
       const over = link.mode === 'weather' && !!link.to && link.to < localToday() && link.to >= BACK_START;
+      this.race = link.race;
       this.setMode(over ? 'back' : link.mode);
       // wait for the visitor to settle on dates before asking the weather service again
       let pending = 0;
@@ -156,6 +200,19 @@
       const [fromIn, toIn] = [this.input('from'), this.input('to')];
       fromIn.addEventListener('change', () => fromIn.value && (this.setDates(fromIn.value, this.to, 'from'), later()));
       toIn.addEventListener('change', () => toIn.value && (this.setDates(this.from, toIn.value, 'to'), later()));
+      const [startIn, distIn, goalIn] = ['start', 'dist', 'goal'].map((n) => this.querySelector<HTMLInputElement>(`[data-${n}]`)!);
+      startIn.value = this.race.start;
+      distIn.value = this.race.dist;
+      goalIn.value = this.race.goal ? formatDuration(this.race.goal) : '';
+      const raced = () => {
+        const dist = distIn.value as Distance;
+        const goal = parseGoal(goalIn.value, dist);
+        this.note(goalIn.value.trim() && !goal ? UI[this.lang].badGoal : '');
+        this.race = { start: startIn.value || this.race.start, dist, goal };
+        clearTimeout(pending);
+        pending = window.setTimeout(() => this.refresh(), 300);
+      };
+      for (const el of [startIn, distIn, goalIn]) el.addEventListener('change', raced);
       this.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) =>
         b.addEventListener('click', () => {
           if (b.dataset.mode === this.mode) return;
@@ -229,6 +286,7 @@
       const { range, first, last, start } = CARDS[mode];
       this.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
       this.querySelector<HTMLElement>('[data-to-box]')!.hidden = !range;
+      this.querySelector<HTMLElement>('[data-race]')!.hidden = mode !== 'race';
       this.labels();
       const kept = this.kept[mode];
       const reachable = this.dated && this.to >= first() && this.from <= last();
@@ -301,13 +359,14 @@
       this.status(UI[this.lang].loading(this.place.name));
       this.done = false;
       try {
-        await CARDS[this.mode].load(this.place, this.from, this.to, (paint, from, to) => {
+        const show = (paint: Painter, from: string, to: string) => {
           if (token !== this.token) return;
           // a place already into tomorrow moves "today" forward: keep the date boxes in step
           if (from !== this.from || to !== this.to) this.setDates(from, to, 'from', true);
           this.paint = paint;
           this.draw();
-        });
+        };
+        await CARDS[this.mode].load(this.place, this.from, this.to, show, this.race);
         if (token !== this.token) return;
         this.done = true;
         this.toggle(true);
@@ -331,7 +390,7 @@
     }
 
     async copyLink() {
-      const url = writeLink(location.origin, { place: this.place, mode: this.mode, from: this.from, to: this.to, zh: this.lang === 'zh' });
+      const url = writeLink(location.origin, { place: this.place, mode: this.mode, from: this.from, to: this.to, race: this.race, zh: this.lang === 'zh' });
       try {
         await navigator.clipboard.writeText(url);
         this.note(UI[this.lang].copied);
@@ -349,7 +408,7 @@
         const png = await cardPng(this.svg.svg, CARD_W, this.svg.height, 3);
         const slug = this.place.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'place';
         const when = this.from === this.to ? this.from : `${this.from}_${this.to}`;
-        const what = { weather: 'forecast', sky: 'night-sky', back: 'look-back' }[this.mode];
+        const what = { weather: 'forecast', sky: 'night-sky', race: 'race-day', back: 'look-back' }[this.mode];
         const how = await saveOrShare(png, `${what}-${slug}-${when}.png`, this.place.name);
         this.note(how === 'downloaded' ? UI[this.lang].saved : '');
       } catch {
@@ -387,10 +446,12 @@
     color: var(--muted);
     font-size: 0.9rem;
   }
-  .date[hidden] {
+  .date[hidden],
+  .dates[hidden] {
     display: none;
   }
-  .date input {
+  .date input,
+  .date select {
     padding: 0.3rem 0.5rem;
     border: 1px solid var(--rule);
     border-radius: var(--radius);

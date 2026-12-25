@@ -1,9 +1,11 @@
-// What a shared card link asks for: /forecast/?lat=…&lon=…&name=…&detail=…&mode=…&from=…&to=…&lang=…#card. Everything in
-// it was typed by someone else, so names are only ever shown as text.
+// What a shared card link asks for: /forecast/?lat=…&lon=…&name=…&detail=…&mode=…&from=…&to=…&lang=…#card, and for a race
+// also start=08:00&dist=half&goal=1:45:00. Everything in it was typed by someone else, so names are only ever shown as text.
+import { formatDuration } from '../weather/units';
 import type { Place } from './fetch';
+import { DISTANCES, parseGoal, type Distance, type Race } from './race';
 
 /** What a card is about. */
-export const MODES = ['weather', 'sky', 'back'] as const;
+export const MODES = ['weather', 'sky', 'race', 'back'] as const;
 export type Mode = (typeof MODES)[number];
 
 export const coords = (lat: number, lon: number) =>
@@ -16,7 +18,18 @@ export interface Link {
   mode: Mode;
   from: string | null;
   to: string | null;
+  race: Race;
   zh: boolean;
+}
+
+/** An ordinary race, until the visitor says more. */
+export const RACE: Race = { start: '08:00', dist: 'half', goal: null };
+
+function readRace(q: URLSearchParams): Race {
+  const start = q.get('start') ?? '';
+  const dist = q.get('dist') as Distance;
+  const race = { ...RACE, ...(/^([01]\d|2[0-3]):[0-5]\d$/.test(start) && { start }), ...(Object.hasOwn(DISTANCES, dist) && { dist }) };
+  return { ...race, goal: parseGoal(q.get('goal') ?? '', race.dist) };
 }
 
 export function readLink(search: string): Link {
@@ -30,11 +43,12 @@ export function readLink(search: string): Link {
     mode: MODES.find((m) => m === q.get('mode')) ?? 'weather',
     from,
     to: from && (iso(q.get('to')) ?? from),
+    race: readRace(q),
     zh: q.get('lang') === 'zh',
   };
 }
 
-export function writeLink(origin: string, l: { place: Place; mode: Mode; from: string; to: string; zh: boolean }): string {
+export function writeLink(origin: string, l: { place: Place; mode: Mode; from: string; to: string; race: Race; zh: boolean }): string {
   const u = new URL('/forecast/', origin);
   const set = (k: string, v: string | undefined) => v && u.searchParams.set(k, v);
   set('lat', l.place.lat.toFixed(3));
@@ -44,6 +58,11 @@ export function writeLink(origin: string, l: { place: Place; mode: Mode; from: s
   if (l.mode !== 'weather') set('mode', l.mode);
   set('from', l.from);
   if (l.to !== l.from) set('to', l.to);
+  if (l.mode === 'race') {
+    set('start', l.race.start);
+    set('dist', l.race.dist);
+    set('goal', l.race.goal ? formatDuration(l.race.goal) : undefined);
+  }
   if (l.zh) set('lang', 'zh');
   u.hash = 'card';
   return u.toString();

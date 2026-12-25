@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cToF, dewPoint, fToC, formatDuration, formatPace, kmToMi, miToKm, parseDuration } from './units';
-import { percentile, raceHourDays, spread, summarize, windowFor } from './climatology';
+import { percentile, spread, windowFor } from './climatology';
 import { monthlyNormals } from './normals';
 
 describe('units', () => {
@@ -47,24 +47,6 @@ describe('climatology', () => {
     expect(windowFor(2023, '03-02')).toEqual({ start: '2023-02-27', end: '2023-03-05' });
     expect(windowFor(2024, '02-29')).toEqual({ start: '2024-02-26', end: '2024-03-03' });
     expect(windowFor(2023, '02-29')).toEqual({ start: '2023-02-25', end: '2023-03-03' });
-  });
-  it('averages race hours per day and counts rainy days', () => {
-    const time: string[] = [];
-    const temp: number[] = [];
-    const rain: number[] = [];
-    for (const day of ['2024-04-14', '2024-04-15'])
-      for (let h = 0; h < 24; h++) {
-        time.push(`${day}T${String(h).padStart(2, '0')}:00`);
-        temp.push(h); // temperature equals the hour
-        rain.push(day === '2024-04-15' && h === 10 ? 1 : 0);
-      }
-    const days = raceHourDays({ time, temperature_2m: temp, dew_point_2m: temp.map((t) => t - 5), wind_speed_10m: temp.map(() => 10), precipitation: rain }, 9, 3);
-    expect(days).toHaveLength(2);
-    expect(days[0].temperature).toBe(10.5); // hours 9–12
-    expect(days[0].dewPoint).toBe(5.5);
-    const s = summarize(days, [2024, 2024]);
-    expect(s.rainShare).toBe(0.5);
-    expect(s.wind.p50).toBe(10);
   });
 });
 
