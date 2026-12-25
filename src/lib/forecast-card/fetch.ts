@@ -3,6 +3,7 @@
 // sized to stay cheap: about 100 per card, less when the browser caches below still hold normals and scores. It also
 // refuses more than a few requests open at once, so they all queue in ../open-meteo.
 // The forecast comes back first; normals and past-forecast scores fill in as they arrive.
+import { RELIEF, around, snowAt, snowLine, wetHours, type Terrain, type Wet } from './snowline';
 import {
   addDays,
   averageScores,
@@ -10,9 +11,11 @@ import {
   climRange,
   climateWindows,
   climatology,
+  dailyFrom,
   daysBetween,
   mergeHourly,
   memberSeries,
+  ownSnow,
   rangeStat,
   scoreLeads,
   seasonWindows,
@@ -24,6 +27,7 @@ import {
   type LeadScore,
   type MemberDay,
   type RangeStat,
+  type SnowRule,
   type Window,
 } from './stats';
 import { getJSON } from '../open-meteo';
@@ -61,7 +65,18 @@ export type CardData = {
   from: string;
   to: string;
   days: string[];
-  models: { key: string; name: string; org: Record<Lang, string>; byDay: Record<string, DayStat>; range: RangeStat | null }[];
+  models: {
+    key: string;
+    name: string;
+    org: Record<Lang, string>;
+    byDay: Record<string, DayStat>;
+    range: RangeStat | null;
+    /** In mountains: each member's wet hours on the picked days, and the middle snow line of each day (m). */
+    wet: Wet[] | null;
+    snowLine: Record<string, number>;
+  }[];
+  /** Set where the land rises and falls enough that rain or snow depends on how high you are. */
+  terrain: Terrain | null;
   /** Ensembles that should be here but couldn't be loaded. */
   missing: string[];
   /** Every member of every model, pooled per day. */
@@ -87,7 +102,7 @@ export const ARCHIVE = 'https://archive-api.open-meteo.com/v1/archive';
  * steps (10 days, the model's full run) so nearby dates share a request.
  */
 const ensCache = new Map<string, { t: number; v: Promise<any> }>();
-export function ensemble(q: string, m: Ensemble, reach: number, vars = 'temperature_2m,precipitation,snowfall'): Promise<any> {
+export function ensemble(q: string, m: Ensemble, reach: number, vars = 'temperature_2m,dew_point_2m,precipitation,snowfall'): Promise<any> {
   const days = reach <= 10 ? Math.min(10, m.days) : reach <= 15 ? Math.min(15, m.days) : m.days;
   const key = `${q}:${m.id}:${days}:${vars}`;
   const hit = ensCache.get(key);
@@ -115,6 +130,20 @@ export const store = {
   },
 };
 
+/** The lowest and highest ground within about 25 km; null if it can't be had. */
+async function relief(place: Place): Promise<{ lo: number; hi: number } | null> {
+  const key = `fxland1:${place.lat.toFixed(2)},${place.lon.toFixed(2)}`;
+  const cached = store.get<{ lo: number; hi: number }>(key, 365 * 86_400_000);
+  if (cached) return cached;
+  const { lats, lons } = around(place.lat, place.lon);
+  const j = await getJSON(`https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lons}`, 2);
+  const m = (j?.elevation as (number | null)[] | undefined)?.filter((x): x is number => Number.isFinite(x));
+  if (!m?.length) return null;
+  const land = { lo: Math.min(...m), hi: Math.max(...m) };
+  store.set(key, land);
+  return land;
+}
+
 /** Today's date where the visitor is, as YYYY-MM-DD. */
 export const localToday = () => {
   const d = new Date();
@@ -130,16 +159,21 @@ export async function loadCard(place: Place, from: string, to: string, onUpdate:
   // through the last day the card will show, plus slack for places a day ahead of the visitor
   const reach = daysBetween(today, cardDays(today, from, to, HORIZON).at(-1)!) + 2;
   const ens = ENSEMBLES.filter((m) => !m.onlyFar || reach > 16);
-  const ensJson = await Promise.all(ens.map((m) => ensemble(q, m, reach)));
+  const [land, ensJson] = await Promise.all([relief(place), Promise.all(ens.map((m) => ensemble(q, m, reach)))]);
 
   // the place's own today: forecasts start at its local midnight
-  const first = ensJson.find((j) => j?.hourly?.time?.length)?.hourly.time[0] as string | undefined;
-  if (!first) throw new Error('forecast');
-  const placeToday = first.slice(0, 10);
+  const any = ensJson.find((j) => j?.hourly?.time?.length);
+  if (!any) throw new Error('forecast');
+  const placeToday = (any.hourly.time[0] as string).slice(0, 10);
   if (from < placeToday) from = placeToday;
   if (to < from) to = from;
   const days = cardDays(placeToday, from, to, HORIZON);
   const rangeDays = Array.from({ length: daysBetween(from, to) + 1 }, (_, i) => addDays(from, i));
+
+  // Open-Meteo gives temperatures for the place's own height; in mountains that height also decides rain or snow
+  const here = any.elevation as number | undefined;
+  const terrain = land && here != null && Number.isFinite(here) && land.hi - land.lo >= RELIEF ? { ...land, here } : null;
+  const snow: SnowRule = terrain ? snowAt(terrain.here) : ownSnow;
 
   const pooledMembers = new Map<string, MemberDay[]>();
   const dayMembers: MemberDay[] = [];
@@ -148,7 +182,7 @@ export async function loadCard(place: Place, from: string, to: string, onUpdate:
   ens.forEach((m, i) => {
     const h = ensJson[i]?.hourly as Hourly | undefined;
     if (!h) return;
-    const series = memberSeries(h);
+    const series = memberSeries(h, snow);
     const byDay: Record<string, DayStat> = {};
     for (const d of days) {
       const mem = series.get(d)?.filter(Boolean) as MemberDay[] | undefined;
@@ -159,7 +193,16 @@ export async function loadCard(place: Place, from: string, to: string, onUpdate:
     }
     if (!Object.keys(byDay).length) return;
     allSeries.push(series);
-    models.push({ key: m.key, name: m.name, org: m.org, byDay, range: rangeStat([series], rangeDays) });
+    const lines = terrain ? days.map((d) => [d, snowLine(wetHours(h, [d]) ?? [], terrain.here)?.[1]] as const) : [];
+    models.push({
+      key: m.key,
+      name: m.name,
+      org: m.org,
+      byDay,
+      range: rangeStat([series], rangeDays),
+      wet: terrain && rangeDays.every((d) => series.has(d)) ? wetHours(h, rangeDays) : null,
+      snowLine: Object.fromEntries(lines.filter((x): x is [string, number] => x[1] != null)),
+    });
   });
   if (!models.length) throw new Error('forecast');
 
@@ -170,6 +213,7 @@ export async function loadCard(place: Place, from: string, to: string, onUpdate:
     to,
     days,
     models,
+    terrain,
     missing: ens.filter((_, i) => !ensJson[i]?.hourly).map((m) => m.name),
     pooled: Object.fromEntries([...pooledMembers].map(([d, mem]) => [d, summarize(mem)])),
     atDay: dayMembers.length ? summarize(dayMembers) : null,
@@ -184,13 +228,13 @@ export async function loadCard(place: Place, from: string, to: string, onUpdate:
   onUpdate({ ...data });
 
   const cell = `${place.lat.toFixed(2)},${place.lon.toFixed(2)}`;
-  await Promise.all([loadNormals(data, q, cell, rangeDays, onUpdate), loadScores(data, q, cell, onUpdate)]);
+  await Promise.all([loadNormals(data, q, cell, rangeDays, snow, onUpdate), loadScores(data, q, cell, onUpdate)]);
   return data;
 }
 
 /** Normals from ERA5: one small request per past year, just the weeks around the shown days. */
-async function loadNormals(data: CardData, q: string, cell: string, rangeDays: string[], onUpdate: (d: CardData) => void) {
-  const key = `fxclim3:${cell}:${data.days[0]}:${data.days.at(-1)}:${data.from}:${data.to}`;
+async function loadNormals(data: CardData, q: string, cell: string, rangeDays: string[], snow: SnowRule, onUpdate: (d: CardData) => void) {
+  const key = `fxclim4:${cell}:${data.terrain ? 'm' : 'f'}:${data.days[0]}:${data.days.at(-1)}:${data.from}:${data.to}`;
   const cached = store.get<Pick<CardData, 'clim' | 'climRange'>>(key, 30 * 86_400_000);
   if (cached) {
     Object.assign(data, cached, { climStatus: 'ok' });
@@ -198,18 +242,14 @@ async function loadNormals(data: CardData, q: string, cell: string, rangeDays: s
   }
   const windows = climateWindows(data.days, data.today);
   const blocks = await Promise.all(
-    windows.map((w) =>
-      getJSON(`${ARCHIVE}?${q}&models=era5&daily=precipitation_sum,rain_sum,snowfall_sum,temperature_2m_max,temperature_2m_min&start_date=${w.start}&end_date=${w.end}`),
-    ),
+    windows.map((w) => getJSON(`${ARCHIVE}?${q}&models=era5&hourly=temperature_2m,dew_point_2m,precipitation,snowfall&start_date=${w.start}&end_date=${w.end}`)),
   );
-  const ok = blocks.filter((b) => b?.daily);
+  const ok = blocks.filter((b) => b?.hourly);
   if (ok.length < windows.length * 0.75) {
     data.climStatus = 'failed';
     return onUpdate({ ...data });
   }
-  const vars = ['precipitation_sum', 'rain_sum', 'snowfall_sum', 'temperature_2m_max', 'temperature_2m_min'] as const;
-  const daily = { time: ok.flatMap((b) => b.daily.time) } as any;
-  for (const v of vars) daily[v] = ok.flatMap((b) => b.daily[v]);
+  const daily = dailyFrom(ok.map((b) => b.hourly), snow);
   const entries = data.days.map((d) => [d, climatology(daily, d)] as const);
   data.clim = entries.every(([, c]) => c) ? (Object.fromEntries(entries) as Record<string, ClimStat>) : null;
   data.climRange = climRange(daily, rangeDays[0], rangeDays.at(-1)!);

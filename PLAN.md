@@ -195,12 +195,15 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
     - The archive gains a season each year with no code change.
     - One request per model per season. Truth is ERA5 (`archive-api`, about 5 days behind), fetched for the same windows.
     - Measured for Seattle around Dec 9: 12 requests, ~1 s each in parallel, 1.2 MB raw / 155 KB gzipped, 191 scored days (106 for AIFS). The last 12 months would be 3.4 MB for 175 days spread over every season.
-  - Normals: the last 20 years of ERA5 daily data, one small request per year covering just the shown days ±7. Total cost ≈ 16, against 313 for one 30-year request.
+  - Normals: the last 20 years of ERA5 hourly temperature, dew point, precipitation and snowfall, one small request per year covering just the shown days ±7. Total cost ≈ 20, against 313 for one 30-year request.
 - **Card contents** (general, not tied to an activity). Rain and snow are kept apart:
   - Rain is each hour's precipitation minus the water in its snow (Open-Meteo: 7 cm of snow = 10 mm of water).
   - Rain gets its own row, and snow gets one wherever it's a real chance, now or in a normal year.
-  - Normals use ERA5's own `rain_sum` and `snowfall_sum`.
+  - Normals come from ERA5's hours, split the same way as the forecast's.
   - How much snow: when any model gives a shown day a 1 in 10 chance of ≥1 cm, a panel gives new snow **per model, never pooled**: the picked days' total (each member's own days added up) and each day's median with 10–90%. Models can split into "none" and "plenty", and the pooled middle is a depth none of them forecasts. In inches or cm with the site's units toggle. It's snowfall, not depth on the ground.
+  - **In mountains** (≥400 m between the lowest and highest of 25 points within ~25 km, from Open-Meteo's elevation API): rain or snow depends on height, and a model's own snowfall is for its own smoothed ground. AIFS gave Yosemite Valley almost no snow that way (2 mm of water in 10 days against 34 and 48 from IFS and GEFS). So every model and ERA5 are split by the same rule at the place's own elevation: snow share from the wet-bulb temperature (Wang et al. 2019, as in Noah-MP; half snow at 0.8 °C). `snowline.ts`, `elevation-panel.ts`.
+    - Panel "Rain or snow, by elevation": new snow at up to five round heights and here, per model, plus each day's snow line. Other heights use the place's humidity, 6.5 °C per km and the same precipitation.
+    - Flat land keeps the models' own snowfall: it knows about warm air aloft (sleet, freezing rain), which a surface rule can't see.
   - Past-forecast scores stay on rain-or-snow ≥1 mm, because the archive only keeps total precipitation; the card says so.
   - Headline and a short verdict built from rules and templates. No LLM.
   - Per day: chance of ≥1 mm precipitation; chance of ≥1 cm snow (row shown only if any member snows); median high/low with a 10–90% band.
