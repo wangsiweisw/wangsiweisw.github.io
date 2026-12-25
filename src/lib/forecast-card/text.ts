@@ -184,7 +184,8 @@ function dayVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; le
   return { headline, lede: parts.filter(Boolean).join(zh ? '' : ' ') };
 }
 
-function disagreement(spread: { name: string; p: number }[], lang: Lang, onSnow = false) {
+/** "The models disagree: …" when the most and least likely are 30 points apart or more. */
+export function disagreement(spread: { name: string; p: number }[], lang: Lang, onSnow = false) {
   if (spread.length < 2) return '';
   const hi = spread.reduce((a, b) => (b.p > a.p ? b : a));
   const lo = spread.reduce((a, b) => (b.p < a.p ? b : a));

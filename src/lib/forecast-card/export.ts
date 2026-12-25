@@ -1,7 +1,7 @@
 // Browser side of the card: measuring text with the page's fonts, and turning the card SVG into a PNG.
 // The site's web fonts are embedded into the SVG as data URIs, because an SVG drawn as an image can't load files;
 // Chinese falls back to the system's fonts, which an SVG image can use.
-import type { Fonts, Measure } from './render';
+import type { Fonts, Measure } from './draw';
 
 /** The page's display and body font stacks (self-hosted by Astro under hashed family names). */
 export function pageFonts(): Fonts {
