@@ -1,14 +1,19 @@
 ---
-// Forecast card: a shareable summary for the place picked in the lab (city chip, search or map click) and a date:
-// ensemble chances, highs and lows against normal, and how past forecasts did here in the same season. Built in the
-// browser from Open-Meteo (src/lib/forecast-card), drawn as one SVG, saved as a PNG. English or Chinese.
+// Forecast card: a shareable picture for the place picked in the lab (city chip, search or map click) and a date. It can
+// be about the weather (ensemble chances, highs and lows against normal, how past forecasts did here) or about a clear
+// night for stars. Built in the browser from Open-Meteo (src/lib/forecast-card), drawn as one SVG, saved as a PNG.
+// English or Chinese.
 ---
 
 <forecast-card>
+  <div class="chips modes" role="group" aria-label="What the card is about">
+    <button type="button" class="chip" data-mode="weather" aria-pressed="true"><span data-l="weather">Weather</span></button>
+    <button type="button" class="chip" data-mode="sky" aria-pressed="false"><span data-l="sky">Night sky</span></button>
+  </div>
   <div class="controls">
     <div class="dates">
-      <label class="date"><span data-l="from">From</span> <input type="date" data-from /></label>
-      <label class="date"><span data-l="to">to</span> <input type="date" data-to /></label>
+      <label class="date"><span data-from-label>From</span> <input type="date" data-from /></label>
+      <label class="date" data-to-box><span data-l="to">to</span> <input type="date" data-to /></label>
     </div>
     <div class="chips" role="group" aria-label="Card language">
       <button type="button" class="chip" data-lang="en" aria-pressed="true">English</button>
@@ -26,15 +31,55 @@
 </forecast-card>
 
 <script>
-  import { HORIZON, MAX_RANGE, addDays, daysBetween, loadCard, localToday, type CardData, type Lang, type Place } from '../lib/forecast-card/fetch';
-  import { CARD_W, renderCard } from '../lib/forecast-card/render';
+  import { HORIZON, MAX_RANGE, addDays, daysBetween, loadCard, localToday, type Lang, type Place } from '../lib/forecast-card/fetch';
+  import { CARD_W, type Drawn, type Fonts, type Measure, type Units } from '../lib/forecast-card/draw';
+  import { renderCard } from '../lib/forecast-card/render';
+  import { SKY_HORIZON, loadSky } from '../lib/forecast-card/sky';
+  import { renderSky } from '../lib/forecast-card/sky-card';
   import { canvasMeasure, cardPng, pageFonts, saveOrShare } from '../lib/forecast-card/export';
-  import { coords, readLink } from '../lib/forecast-card/link';
+  import { coords, readLink, writeLink, type Mode } from '../lib/forecast-card/link';
   import { md } from '../lib/forecast-card/text';
+
+  /** Draws the card as it stands, in whatever language and units are picked. */
+  type Painter = (lang: Lang, units: Units, measure: Measure, fonts: Fonts) => Drawn;
+
+  // before dawn, "tonight" is still the night that began yesterday evening
+  const tonight = () => addDays(localToday(), new Date().getHours() < 6 ? -1 : 0);
+
+  const CARDS: Record<
+    Mode,
+    {
+      /** takes a stretch of days rather than one */
+      range: boolean;
+      first: () => string;
+      last: () => string;
+      /** the date to start with */
+      start: () => string;
+      /** `show` is called each time there's more to draw, with the dates the card settled on */
+      load: (place: Place, from: string, to: string, show: (paint: Painter, from: string, to: string) => void) => Promise<unknown>;
+    }
+  > = {
+    weather: {
+      range: true,
+      first: localToday,
+      last: () => addDays(localToday(), HORIZON),
+      start: () => addDays(localToday(), 1),
+      load: (place, from, to, show) => loadCard(place, from, to, (d) => show((...a) => renderCard(d, ...a), d.from, d.to)),
+    },
+    sky: {
+      range: false,
+      first: tonight,
+      last: () => addDays(localToday(), SKY_HORIZON),
+      start: tonight,
+      load: (place, night, _, show) => loadSky(place, night, (d) => show((...a) => renderSky(d, ...a), d.night.date, d.night.date)),
+    },
+  };
 
   const UI = {
     en: {
-      from: 'From',
+      weather: 'Weather',
+      sky: 'Night sky',
+      fromLabel: { weather: 'From', sky: 'Night of' } as Record<Mode, string>,
       to: 'to',
       tooLong: `Up to ${MAX_RANGE} days at a time.`,
       past: (when: string, all: boolean) => `This link was for ${when}, which has ${all ? '' : 'partly '}passed. Showing the forecast from today on instead.`,
@@ -48,7 +93,9 @@
       copied: 'Link copied.',
     },
     zh: {
-      from: '从',
+      weather: '天气',
+      sky: '观星',
+      fromLabel: { weather: '从', sky: '哪天晚上' } as Record<Mode, string>,
       to: '到',
       tooLong: `一次最多 ${MAX_RANGE} 天。`,
       past: (when: string, all: boolean) => `这个链接是 ${when} 的，${all ? '' : '有一部分'}已经过去了。下面是从今天开始的预报。`,
@@ -65,13 +112,15 @@
 
   class ForecastCard extends HTMLElement {
     place!: Place;
+    mode: Mode = 'weather';
     lang: Lang = 'en';
-    from = addDays(localToday(), 1);
-    to = addDays(localToday(), 1);
+    from = '';
+    to = '';
+    /** the visitor has chosen dates: keep them when the kind of card changes */
+    dated = false;
     done = false;
-    setDates: (from: string, to: string, moved: 'from' | 'to') => void = () => {};
-    data: CardData | null = null;
-    svg: { svg: string; height: number } | null = null;
+    paint: Painter | null = null;
+    svg: Drawn | null = null;
     started = false;
     token = 0;
 
@@ -80,38 +129,23 @@
       const first = JSON.parse(lab?.dataset.cities ?? '[]')[0];
       this.place = { name: first?.name ?? 'New York', lat: first?.lat ?? 40.71, lon: first?.lon ?? -74.01 };
 
-      const today = localToday();
-      const fromIn = this.querySelector<HTMLInputElement>('[data-from]')!;
-      const toIn = this.querySelector<HTMLInputElement>('[data-to]')!;
-      for (const el of [fromIn, toIn]) (el.min = today), (el.max = addDays(today, HORIZON));
-      const clamp = (v: string) => (v < fromIn.min ? fromIn.min : v > fromIn.max ? fromIn.max : v);
-      this.setDates = (from: string, to: string, moved: 'from' | 'to') => {
-        from = clamp(from);
-        to = clamp(to);
-        // moving the start drags the end along; an end before the start becomes a single day
-        if (moved === 'from' && to < from) to = from;
-        if (moved === 'to' && to < from) from = to;
-        let clamped = false;
-        if (daysBetween(from, to) + 1 > MAX_RANGE) {
-          if (moved === 'from') to = addDays(from, MAX_RANGE - 1);
-          else from = addDays(to, -(MAX_RANGE - 1));
-          clamped = true;
-        }
-        // say when a range was cut short; clear that only once the dates really change
-        if (clamped) this.note(UI[this.lang].tooLong);
-        else if (from !== this.from || to !== this.to) this.note('');
-        this.from = fromIn.value = from;
-        this.to = toIn.value = to;
-        // the pickers themselves can't go past the limits: "to" stays within MAX_RANGE days of "from" and the horizon
-        toIn.min = from;
-        toIn.max = addDays(from, MAX_RANGE - 1) < fromIn.max ? addDays(from, MAX_RANGE - 1) : fromIn.max;
-      };
-      this.setDates(this.from, this.to, 'from');
+      const link = readLink(location.search);
+      this.setMode(link.mode);
       // wait for the visitor to settle on dates before asking the weather service again
       let pending = 0;
-      const later = () => (clearTimeout(pending), (pending = window.setTimeout(() => this.refresh(), 500)));
+      const later = () => ((this.dated = true), clearTimeout(pending), (pending = window.setTimeout(() => this.refresh(), 500)));
+      const [fromIn, toIn] = [this.input('from'), this.input('to')];
       fromIn.addEventListener('change', () => fromIn.value && (this.setDates(fromIn.value, this.to, 'from'), later()));
       toIn.addEventListener('change', () => toIn.value && (this.setDates(this.from, toIn.value, 'to'), later()));
+      this.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) =>
+        b.addEventListener('click', () => {
+          if (b.dataset.mode === this.mode) return;
+          this.note('');
+          this.setMode(b.dataset.mode as Mode);
+          this.started = true;
+          this.refresh();
+        }),
+      );
       this.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((b) => b.addEventListener('click', () => this.setLang(b.dataset.lang as Lang)));
       this.querySelector('[data-save]')!.addEventListener('click', () => this.save());
       this.querySelector('[data-link]')!.addEventListener('click', () => this.copyLink());
@@ -131,14 +165,14 @@
       });
       document.addEventListener('unitschange', () => this.draw());
 
-      // a shared link: /forecast/?lat=…&lon=…&name=…&date=…&lang=…#card
-      const link = readLink(location.search);
       if (link.zh) this.setLang('zh', false);
       if (link.from) {
+        this.dated = true;
         this.setDates(link.from, link.to!, 'from');
-        if (link.from < today) {
+        const start = CARDS[this.mode].first();
+        if (link.from < start) {
           const [a, b] = [md(link.from, this.lang), md(link.to!, this.lang)];
-          this.note(UI[this.lang].past(a === b ? a : `${a}–${b}`, link.to! < today));
+          this.note(UI[this.lang].past(a === b ? a : `${a}–${b}`, link.to! < start));
         }
       }
       if (link.place) {
@@ -162,13 +196,62 @@
       ).observe(this);
     }
 
+    input(name: 'from' | 'to') {
+      return this.querySelector<HTMLInputElement>(`[data-${name}]`)!;
+    }
+
+    /** Change what the card is about; dates the visitor chose stay if that kind of card can reach them. */
+    setMode(mode: Mode) {
+      this.mode = mode;
+      const { range, start } = CARDS[mode];
+      this.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+      this.querySelector<HTMLElement>('[data-to-box]')!.hidden = !range;
+      this.labels();
+      const from = this.dated ? this.from : start();
+      this.setDates(from, range && this.dated ? this.to : from, 'from');
+    }
+
+    /** Dates inside what this kind of card can show, at most MAX_RANGE of them. */
+    setDates(from: string, to: string, moved: 'from' | 'to') {
+      const { range, first, last } = CARDS[this.mode];
+      const [min, max] = [first(), last()];
+      const clamp = (v: string) => (v < min ? min : v > max ? max : v);
+      from = clamp(from);
+      to = range ? clamp(to) : from;
+      // moving the start drags the end along; an end before the start becomes a single day
+      if (moved === 'from' && to < from) to = from;
+      if (moved === 'to' && to < from) from = to;
+      let clamped = false;
+      if (daysBetween(from, to) + 1 > MAX_RANGE) {
+        if (moved === 'from') to = addDays(from, MAX_RANGE - 1);
+        else from = addDays(to, -(MAX_RANGE - 1));
+        clamped = true;
+      }
+      // say when a range was cut short; clear that only once the dates really change
+      if (clamped) this.note(UI[this.lang].tooLong);
+      else if (from !== this.from || to !== this.to) this.note('');
+      const [fromIn, toIn] = [this.input('from'), this.input('to')];
+      fromIn.min = min;
+      fromIn.max = max;
+      // the pickers themselves can't go past the limits: "to" stays within MAX_RANGE days of "from"
+      toIn.min = from;
+      toIn.max = addDays(from, MAX_RANGE - 1) < max ? addDays(from, MAX_RANGE - 1) : max;
+      this.from = fromIn.value = from;
+      this.to = toIn.value = to;
+    }
+
+    labels() {
+      this.querySelectorAll<HTMLElement>('[data-l]').forEach((el) => {
+        const v = UI[this.lang][el.dataset.l as 'to'];
+        if (typeof v === 'string') el.textContent = v;
+      });
+      this.querySelector('[data-from-label]')!.textContent = UI[this.lang].fromLabel[this.mode];
+    }
+
     setLang(lang: Lang, redraw = true) {
       this.lang = lang;
       this.querySelectorAll('[data-lang]').forEach((b) => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.lang === lang)));
-      this.querySelectorAll<HTMLElement>('[data-l]').forEach((el) => {
-        const v = UI[lang][el.dataset.l as 'from'];
-        if (typeof v === 'string') el.textContent = v;
-      });
+      this.labels();
       this.lang === 'zh' ? this.setAttribute('lang', 'zh-CN') : this.removeAttribute('lang');
       if (redraw) this.draw();
     }
@@ -188,16 +271,16 @@
     async refresh() {
       if (!this.started) return;
       const token = ++this.token;
-      this.data = null;
+      this.paint = null;
       this.toggle(false);
       this.status(UI[this.lang].loading(this.place.name));
       this.done = false;
       try {
-        await loadCard(this.place, this.from, this.to, (d) => {
+        await CARDS[this.mode].load(this.place, this.from, this.to, (paint, from, to) => {
           if (token !== this.token) return;
           // a place already into tomorrow moves "today" forward: keep the date boxes in step
-          if (d.from !== this.from || d.to !== this.to) this.setDates(d.from, d.to, 'from');
-          this.data = d;
+          if (from !== this.from || to !== this.to) this.setDates(from, to, 'from');
+          this.paint = paint;
           this.draw();
         });
         if (token !== this.token) return;
@@ -210,10 +293,10 @@
     }
 
     draw() {
-      if (!this.data) return;
+      if (!this.paint) return;
       const units = document.documentElement.dataset.units === 'metric' ? 'C' : 'F';
       const fonts = pageFonts();
-      this.svg = renderCard(this.data, this.lang, units, canvasMeasure(fonts), fonts);
+      this.svg = this.paint(this.lang, units, canvasMeasure(fonts), fonts);
       this.querySelector('[data-card]')!.innerHTML = this.svg.svg;
       this.toggle(this.done);
     }
@@ -222,22 +305,8 @@
       this.querySelectorAll<HTMLButtonElement>('[data-save], [data-link]').forEach((b) => (b.disabled = !on));
     }
 
-    link() {
-      const u = new URL('/forecast/', location.origin);
-      const p = this.place;
-      u.searchParams.set('lat', p.lat.toFixed(3));
-      u.searchParams.set('lon', p.lon.toFixed(3));
-      u.searchParams.set('name', p.name);
-      if (p.detail) u.searchParams.set('detail', p.detail);
-      u.searchParams.set('from', this.from);
-      if (this.to !== this.from) u.searchParams.set('to', this.to);
-      if (this.lang === 'zh') u.searchParams.set('lang', 'zh');
-      u.hash = 'card';
-      return u.toString();
-    }
-
     async copyLink() {
-      const url = this.link();
+      const url = writeLink(location.origin, { place: this.place, mode: this.mode, from: this.from, to: this.to, zh: this.lang === 'zh' });
       try {
         await navigator.clipboard.writeText(url);
         this.note(UI[this.lang].copied);
@@ -247,15 +316,15 @@
     }
 
     async save() {
-      if (!this.svg || !this.data) return;
+      if (!this.svg) return;
       const btn = this.querySelector<HTMLButtonElement>('[data-save]')!;
       btn.disabled = true;
       this.note(UI[this.lang].saving);
       try {
         const png = await cardPng(this.svg.svg, CARD_W, this.svg.height, 3);
-        const slug = this.data.place.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'place';
+        const slug = this.place.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'place';
         const when = this.from === this.to ? this.from : `${this.from}_${this.to}`;
-        const how = await saveOrShare(png, `forecast-${slug}-${when}.png`, this.data.place.name);
+        const how = await saveOrShare(png, `${this.mode === 'weather' ? 'forecast' : this.mode}-${slug}-${when}.png`, this.place.name);
         this.note(how === 'downloaded' ? UI[this.lang].saved : '');
       } catch {
         this.note(UI[this.lang].failed);
@@ -277,6 +346,9 @@
     align-items: center;
     gap: 0.75rem 1.25rem;
   }
+  .modes {
+    margin-bottom: 0.9rem;
+  }
   .dates {
     display: flex;
     flex-wrap: wrap;
@@ -288,6 +360,9 @@
     gap: 0.5rem;
     color: var(--muted);
     font-size: 0.9rem;
+  }
+  .date[hidden] {
+    display: none;
   }
   .date input {
     padding: 0.3rem 0.5rem;

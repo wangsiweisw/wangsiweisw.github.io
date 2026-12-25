@@ -79,27 +79,27 @@ export type CardData = {
 };
 
 const ENS = 'https://ensemble-api.open-meteo.com/v1/ensemble';
-const PREV = 'https://previous-runs-api.open-meteo.com/v1/forecast';
-const ARCHIVE = 'https://archive-api.open-meteo.com/v1/archive';
+export const PREV = 'https://previous-runs-api.open-meteo.com/v1/forecast';
+export const ARCHIVE = 'https://archive-api.open-meteo.com/v1/archive';
 
 /**
  * One model's ensemble, kept in memory for 30 minutes so changing dates doesn't ask again. Lengths come in a few
  * steps (10 days, the model's full run) so nearby dates share a request.
  */
 const ensCache = new Map<string, { t: number; v: Promise<any> }>();
-function ensemble(q: string, m: Ensemble, reach: number): Promise<any> {
-  const days = reach <= 10 ? Math.min(10, m.days) : m.days;
-  const key = `${q}:${m.id}:${days}`;
+export function ensemble(q: string, m: Ensemble, reach: number, vars = 'temperature_2m,precipitation,snowfall'): Promise<any> {
+  const days = reach <= 10 ? Math.min(10, m.days) : reach <= 15 ? Math.min(15, m.days) : m.days;
+  const key = `${q}:${m.id}:${days}:${vars}`;
   const hit = ensCache.get(key);
   if (hit && Date.now() - hit.t < 30 * 60_000) return hit.v;
-  const v = getJSON(`${ENS}?${q}&models=${m.id}&hourly=temperature_2m,precipitation,snowfall&forecast_days=${days}`);
+  const v = getJSON(`${ENS}?${q}&models=${m.id}&hourly=${vars}&forecast_days=${days}`);
   ensCache.set(key, { t: Date.now(), v });
   v.then((j) => j || ensCache.delete(key)); // don't keep a failure
   return v;
 }
 
 /** Long-lived per-browser cache for things that barely change (normals, past scores). */
-const store = {
+export const store = {
   get<T>(key: string, maxAgeMs: number): T | null {
     try {
       const c = JSON.parse(localStorage.getItem(key) ?? 'null');
