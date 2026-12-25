@@ -1,8 +1,9 @@
 // "How did the models do?": past forecasts from AIFS, IFS and GFS (Open-Meteo Previous Runs API: the forecast for each
 // hour as issued 1–7 days earlier) scored against ERA5 reanalysis, which none of the three models produced.
 import { getJSON as ask } from '../lib/open-meteo';
+import type { City } from './fx-data';
+import { currentCity } from './fx-place';
 
-type City = { id: string; name: string; lat: number; lon: number };
 type Model = { key: string; id: string; name: string };
 type Scores = {
   days: number;
@@ -118,7 +119,7 @@ class ForecastVerify extends HTMLElement {
   started = false;
 
   connectedCallback() {
-    this.city = JSON.parse(this.dataset.city!);
+    this.city = currentCity();
     document.addEventListener('fx-city', (e) => this.setCity((e as CustomEvent<City>).detail));
     document.addEventListener('fx-pick', (e) => {
       const { lat, lon } = (e as CustomEvent<{ lat: number; lon: number }>).detail;
