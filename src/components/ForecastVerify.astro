@@ -1,12 +1,8 @@
 ---
 // Verification: how far off each model's past forecasts were, scored against ERA5. Logic in src/scripts/forecast-verify.ts.
-interface Props {
-  city: { id: string; name: string; lat: number; lon: number };
-}
-const { city } = Astro.props;
 ---
 
-<forecast-verify data-city={JSON.stringify(city)}>
+<forecast-verify>
   <p class="finding" data-finding aria-live="polite"></p>
 
   <figure class="vchart">

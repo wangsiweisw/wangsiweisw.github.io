@@ -23,8 +23,8 @@ flavor only, no forecasting claims, no secrets, nothing stored server-side, attr
 | Place search | `geocoding-api.open-meteo.com/v1/search?name=…&count=…` | 200 |
 
 - Free tier: no key, non-commercial, CC BY 4.0 attribution; limits are per visitor IP (600/min, 5,000/h, 10,000/day).
-- 20 years of hourly data in one request is ~6.7 MB, too heavy for a browser. Race climatology therefore makes one
-  7-day request per year (20 small requests, 5 at a time), as the plan describes.
+- 20 years of hourly data in one request is ~6.7 MB, too heavy for a browser. Race climatology therefore asks for
+  one week of each year, five years to a request: a list of places with dates for each, the place simply repeated.
 - The archive lags real time by about a week; climatology uses the latest year whose window is at least 10 days old.
 
 ## Method choices

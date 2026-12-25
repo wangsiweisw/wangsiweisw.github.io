@@ -188,17 +188,18 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
 - **Cost.** Open-Meteo limits each IP by request *cost* (600/min, 10,000/day). Cost grows with days × variables, so a request for 30 years of daily data alone costs ~313. That is what blanked the normals and scores on the first live test.
   - Budget: about 100 per card. Normals and scores are cached in `localStorage` for 30 and 3 days.
   - **Requests open at once** are limited too, and separately from cost: past about five on one server, Open-Meteo refuses with 429 "Too many concurrent requests" (its maintainer: one runs, the rest queue). The card used to send 23 to the archive at once, so normals and scores failed for every place not already cached. All Open-Meteo calls on the page now go through `src/lib/open-meteo.ts`: four at a time per server, with short retries. `archive-api` and `previous-runs-api` are one server, so they share a queue. Past years go five to a request (`getSpans`: Open-Meteo takes a list of places with dates for each), which costs the same but is two to three times quicker. Don't call `fetch` on Open-Meteo directly.
+  - **One place for the whole page**: the chart, card, map and scores are separate scripts that start in no fixed order. Each takes its first place from `src/scripts/fx-place.ts` (the link's, or the first city) and then follows `fx-city`. Don't announce anything just once at the start: whoever loads later misses it, which used to leave the chart empty and the map on New York when a shared link was opened.
   - On a per-minute 429, wait for the next clock minute (that's when it resets); hourly and daily limits aren't retried.
   - The forecast is drawn first (~1 s); normals and scores fill in.
   - A failed load says so ("couldn't load… try again in a minute"), separately from "not enough data".
-- **Data per card** (~35 small requests in parallel, about 1–3 s):
+- **Data per card** (12–16 requests; the forecast is up in about a second, the past fills in over the next two or three):
   - Ensembles: `ecmwf_aifs025` and `ecmwf_ifs025` (51 members each, 15 days) and `gfs025` (31, 10 days). For targets past 15 days, add `gfs05` (31, 35 days) and `gem_global` (21, 16 days).
   - History, **by season, not "the last N days"**: `previous-runs-api` for `ecmwf_aifs025_single`, `ecmwf_ifs025` and `gfs_seamless`, hourly precipitation and temperature at leads 1, 2, 3, 5 and 7 days. Fetch only the target date ±6 weeks in every past year the archive holds, plus this year's days up to ERA5's lag.
     - Coverage: IFS and GFS go back to early 2024 (two full seasons now), AIFS to Feb 2025 (one).
     - The archive gains a season each year with no code change.
-    - One request per model per season. Truth is ERA5 (`archive-api`, about 5 days behind), fetched for the same windows.
+    - One request per model, with every season in it. Truth is ERA5 (`archive-api`, about 5 days behind), fetched for the same windows.
     - Measured for Seattle around Dec 9: 12 requests, ~1 s each in parallel, 1.2 MB raw / 155 KB gzipped, 191 scored days (106 for AIFS). The last 12 months would be 3.4 MB for 175 days spread over every season.
-  - Normals: the last 20 years of ERA5 hourly temperature, dew point, precipitation and snowfall, one small request per year covering just the shown days ±7. Total cost ≈ 20, against 313 for one 30-year request.
+  - Normals: the last 20 years of ERA5 hourly temperature, dew point, precipitation and snowfall, covering just the shown days ±7, five years to a request. Total cost ≈ 20, against 313 for one 30-year request.
 - **Card contents** (general, not tied to an activity). Rain and snow are kept apart:
   - Rain is each hour's precipitation minus the water in its snow (Open-Meteo: 7 cm of snow = 10 mm of water).
   - Rain gets its own row, and snow gets one wherever it's a real chance, now or in a normal year.
@@ -224,7 +225,7 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
     - The Sun, the Moon and meteor showers are computed in `src/scripts/astro.ts` and `showers.ts` (peaks from the IMO calendar's solar longitudes, so no yearly update). Checked against timeanddate.com and the IMO.
     - Times go by the place's time zone (`clock.ts`): Open-Meteo writes a whole answer with one UTC offset, even across a clock change.
   - **Race day** (`mode=race&start=08:00&dist=half&goal=1:45:00`; `race.ts`, `race-card.ts`): the hours from the gun to the finish, for any date up to a year ahead.
-    - Within 14 days: the three ensembles, each on its own. Always: the same week and hours in the past 20 years (ERA5, 20 small requests kept in memory, so a new start time or goal asks for nothing). Method in `docs/weather-thread.md`.
+    - Within 14 days: the three ensembles, each on its own. Always: the same week and hours in the past 20 years (ERA5, five years to a request, kept in memory, so a new start time or goal asks for nothing). Method in `docs/weather-thread.md`.
     - Pace comes from Mark Hadley's temperature plus dew point table (`src/lib/running/heatAdjustment.ts`), the one the Running page uses.
   - **Look back** (`mode=back`; `back.ts`, `back-card.ts`): up to 14 days that have passed, from February 2024 on. What AIFS, IFS and GFS had forecast 7, 5, 3, 2 and 1 days before each day (their main runs, from the previous-runs API) against what happened.
     - "What happened" is ERA5; for the week or so it hasn't reached, ECMWF's own analysis (`ecmwf_ifs` in the archive API), and the card says so. Snow is worked out by the same wet-bulb rule on both sides.

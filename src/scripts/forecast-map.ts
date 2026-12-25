@@ -6,6 +6,7 @@ import { WindParticles } from './wind-particles';
 import { contours, extrema, upsample } from './contours';
 import { darkness, moonPhase } from './astro';
 import { extent, regionFor, sourceFor, type Box, type City, type FieldName, type FxSource, type ModelKey } from './fx-data';
+import { currentCity } from './fx-place';
 
 type Layer = 'temp' | 'precip' | 'wind' | 'sun' | 'cloud' | 'stars' | 'z500' | 'total' | 'diff';
 
@@ -86,8 +87,7 @@ class ForecastMap extends HTMLElement {
   token = 0;
 
   connectedCallback() {
-    const first = document.querySelector<HTMLElement>('forecast-lab');
-    this.city = JSON.parse(first?.dataset.cities ?? '[]')[0];
+    this.city = currentCity();
     document.addEventListener('fx-city', (e) => {
       this.city = (e as CustomEvent<City>).detail;
       if (this.started) this.load();
