@@ -45,6 +45,11 @@ jobs:
           pip install -r scripts/forecast-data/requirements.txt
           python scripts/forecast-data/build.py
       - run: pnpm build
+      - name: Photograph the pages (temporary)
+        if: github.event_name == 'pull_request'
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          node scripts/_shots.mjs
       # GitHub Pages takes sites up to 1 GB: warn at 500 MB, stop at 900 MB
       - name: Check site size
         run: |
