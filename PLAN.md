@@ -281,5 +281,5 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
 - [x] Positioning line
 - [x] Bio
 - [ ] Real `resume.yaml` content (currently sample; set `sample: false`)
-- [ ] Publish the first blog post, then flip Blog `live` in `src/data/nav.ts` and drop the `/blog` sitemap filter
+- [x] Publish the first blog post (Dec 2026: connecting Xiaohongshu to Claude, in English and Chinese)
 - [ ] Pick photos and coffee shots; fill in `meta.yaml`
