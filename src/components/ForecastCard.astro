@@ -1,7 +1,7 @@
 ---
 // Forecast card: a shareable picture for the place picked in the lab (city chip, search or map click) and a date. It can
-// be about the weather (ensemble chances, highs and lows against normal, how past forecasts did here) or about a clear
-// night for stars. Built in the browser from Open-Meteo (src/lib/forecast-card), drawn as one SVG, saved as a PNG.
+// be about the weather (ensemble chances, highs and lows against normal, how past forecasts did here), about a clear
+// night for stars, or a look back at how forecasts for days gone by turned out. Built in the browser from Open-Meteo (src/lib/forecast-card), drawn as one SVG, saved as a PNG.
 // English or Chinese.
 ---
 
@@ -9,6 +9,7 @@
   <div class="chips modes" role="group" aria-label="What the card is about">
     <button type="button" class="chip" data-mode="weather" aria-pressed="true"><span data-l="weather">Weather</span></button>
     <button type="button" class="chip" data-mode="sky" aria-pressed="false"><span data-l="sky">Night sky</span></button>
+    <button type="button" class="chip" data-mode="back" aria-pressed="false"><span data-l="back">Look back</span></button>
   </div>
   <div class="controls">
     <div class="dates">
@@ -36,6 +37,8 @@
   import { renderCard } from '../lib/forecast-card/render';
   import { SKY_HORIZON, loadSky } from '../lib/forecast-card/sky';
   import { renderSky } from '../lib/forecast-card/sky-card';
+  import { BACK_START, loadBack } from '../lib/forecast-card/back';
+  import { renderBack } from '../lib/forecast-card/back-card';
   import { canvasMeasure, cardPng, pageFonts, saveOrShare } from '../lib/forecast-card/export';
   import { coords, readLink, writeLink, type Mode } from '../lib/forecast-card/link';
   import { md } from '../lib/forecast-card/text';
@@ -53,8 +56,8 @@
       range: boolean;
       first: () => string;
       last: () => string;
-      /** the date to start with */
-      start: () => string;
+      /** the dates to start with */
+      start: () => [from: string, to: string];
       /** `show` is called each time there's more to draw, with the dates the card settled on */
       load: (place: Place, from: string, to: string, show: (paint: Painter, from: string, to: string) => void) => Promise<unknown>;
     }
@@ -63,7 +66,7 @@
       range: true,
       first: localToday,
       last: () => addDays(localToday(), HORIZON),
-      start: () => addDays(localToday(), 1),
+      start: () => [addDays(localToday(), 1), addDays(localToday(), 1)],
       load: (place, from, to, show) => loadCard(place, from, to, (d) => show((...a) => renderCard(d, ...a), d.from, d.to)),
     },
     sky: {
@@ -71,8 +74,15 @@
       // a night that's still on at the place may be yesterday's or tomorrow's here; loading moves past ones that are over
       first: () => addDays(localToday(), -1),
       last: () => addDays(localToday(), SKY_HORIZON),
-      start: tonight,
+      start: () => [tonight(), tonight()],
       load: (place, night, _, show) => loadSky(place, night, (d) => show((...a) => renderSky(d, ...a), d.night.date, d.night.date)),
+    },
+    back: {
+      range: true,
+      first: () => BACK_START,
+      last: () => addDays(localToday(), -1),
+      start: () => [addDays(localToday(), -3), addDays(localToday(), -1)],
+      load: (place, from, to, show) => loadBack(place, from, to, (d) => show((...a) => renderBack(d, ...a), d.from, d.to)),
     },
   };
 
@@ -80,10 +90,12 @@
     en: {
       weather: 'Weather',
       sky: 'Night sky',
-      fromLabel: { weather: 'From', sky: 'Night of' } as Record<Mode, string>,
+      back: 'Look back',
+      fromLabel: { weather: 'From', sky: 'Night of', back: 'From' } as Record<Mode, string>,
       to: 'to',
       tooLong: `Up to ${MAX_RANGE} days at a time.`,
       past: (when: string, all: boolean) => `This link was for ${when}, which has ${all ? '' : 'partly '}passed. Showing the forecast from today on instead.`,
+      over: (when: string) => `This link was for ${when}, which has passed, so here's how the forecasts for it turned out.`,
       save: 'Save image',
       link: 'Copy link',
       idle: 'Scroll here to build a card for the place above.',
@@ -96,10 +108,12 @@
     zh: {
       weather: '天气',
       sky: '观星',
-      fromLabel: { weather: '从', sky: '哪天晚上' } as Record<Mode, string>,
+      back: '对答案',
+      fromLabel: { weather: '从', sky: '哪天晚上', back: '从' } as Record<Mode, string>,
       to: '到',
       tooLong: `一次最多 ${MAX_RANGE} 天。`,
       past: (when: string, all: boolean) => `这个链接是 ${when} 的，${all ? '' : '有一部分'}已经过去了。下面是从今天开始的预报。`,
+      over: (when: string) => `这个链接是 ${when} 的，已经过去了，来看看当时的预报准不准。`,
       save: '保存图片',
       link: '复制链接',
       idle: '滚动到这里，为上面选的地方生成卡片。',
@@ -119,6 +133,8 @@
     to = '';
     /** the visitor has chosen dates: keep them when the kind of card changes */
     dated = false;
+    /** the dates each kind of card last had */
+    kept: Partial<Record<Mode, [string, string]>> = {};
     done = false;
     paint: Painter | null = null;
     svg: Drawn | null = null;
@@ -131,7 +147,9 @@
       this.place = { name: first?.name ?? 'New York', lat: first?.lat ?? 40.71, lon: first?.lon ?? -74.01 };
 
       const link = readLink(location.search);
-      this.setMode(link.mode);
+      // a weather card opened after its dates turns into a look back at them
+      const over = link.mode === 'weather' && !!link.to && link.to < localToday() && link.to >= BACK_START;
+      this.setMode(over ? 'back' : link.mode);
       // wait for the visitor to settle on dates before asking the weather service again
       let pending = 0;
       const later = () => ((this.dated = true), clearTimeout(pending), (pending = window.setTimeout(() => this.refresh(), 500)));
@@ -171,10 +189,10 @@
         this.dated = true;
         this.setDates(link.from, link.to!, 'from');
         const start = CARDS[this.mode].first();
-        if (link.from < start) {
-          const [a, b] = [md(link.from, this.lang), md(link.to!, this.lang)];
-          this.note(UI[this.lang].past(a === b ? a : `${a}–${b}`, link.to! < start));
-        }
+        const [a, b] = [md(link.from, this.lang), md(link.to!, this.lang)];
+        const when = a === b ? a : `${a}–${b}`;
+        if (over) this.note(UI[this.lang].over(when));
+        else if (link.from < start) this.note(UI[this.lang].past(when, link.to! < start));
       }
       if (link.place) {
         const place = link.place;
@@ -201,15 +219,21 @@
       return this.querySelector<HTMLInputElement>(`[data-${name}]`)!;
     }
 
-    /** Change what the card is about; dates the visitor chose stay if that kind of card can reach them. */
+    /**
+     * Change what the card is about. Dates the visitor chose stay if this kind of card can reach them; otherwise it goes
+     * back to the ones it last had, or its own.
+     */
     setMode(mode: Mode) {
+      if (this.from) this.kept[this.mode] = [this.from, this.to];
       this.mode = mode;
-      const { range, start } = CARDS[mode];
+      const { range, first, last, start } = CARDS[mode];
       this.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
       this.querySelector<HTMLElement>('[data-to-box]')!.hidden = !range;
       this.labels();
-      const from = this.dated ? this.from : start();
-      this.setDates(from, range && this.dated ? this.to : from, 'from');
+      const kept = this.kept[mode];
+      const reachable = this.dated && this.to >= first() && this.from <= last();
+      const [from, to] = kept && (!reachable || (kept[0] <= this.from && this.from <= kept[1])) ? kept : reachable ? [this.from, this.to] : start();
+      this.setDates(from, to, 'from');
     }
 
     /** Dates inside what this kind of card can show, at most MAX_RANGE of them. */
@@ -325,7 +349,8 @@
         const png = await cardPng(this.svg.svg, CARD_W, this.svg.height, 3);
         const slug = this.place.name.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').toLowerCase() || 'place';
         const when = this.from === this.to ? this.from : `${this.from}_${this.to}`;
-        const how = await saveOrShare(png, `${this.mode === 'weather' ? 'forecast' : this.mode}-${slug}-${when}.png`, this.place.name);
+        const what = { weather: 'forecast', sky: 'night-sky', back: 'look-back' }[this.mode];
+        const how = await saveOrShare(png, `${what}-${slug}-${when}.png`, this.place.name);
         this.note(how === 'downloaded' ? UI[this.lang].saved : '');
       } catch {
         this.note(UI[this.lang].failed);

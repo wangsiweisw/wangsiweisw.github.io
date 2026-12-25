@@ -3,7 +3,7 @@
 import type { Place } from './fetch';
 
 /** What a card is about. */
-export const MODES = ['weather', 'sky'] as const;
+export const MODES = ['weather', 'sky', 'back'] as const;
 export type Mode = (typeof MODES)[number];
 
 export const coords = (lat: number, lon: number) =>
