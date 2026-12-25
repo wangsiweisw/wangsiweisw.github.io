@@ -28,6 +28,16 @@ describe('getJSON', () => {
     expect(s.peak).toBeLessThan(5);
   });
 
+  it('counts past weather and past forecasts together, each until its whole answer is in', async () => {
+    let open = 0;
+    let peak = 0;
+    const body = async () => (await new Promise((r) => setTimeout(r, 5)), open--, { ok: true });
+    vi.stubGlobal('fetch', async () => ((peak = Math.max(peak, ++open)), { ok: true, status: 200, json: body }));
+    const urls = Array.from({ length: 24 }, (_, i) => `https://${i % 2 ? 'archive' : 'previous-runs'}-api.open-meteo.com/v1?i=${i}`);
+    await Promise.all(urls.map((u) => getJSON(u)));
+    expect(peak).toBe(4);
+  });
+
   it('tries again when told there are too many at once', async () => {
     let n = 0;
     vi.stubGlobal('fetch', async () => (n++ ? new Response('{"ok":true}') : new Response('{"reason":"Too many concurrent requests"}', { status: 429 })));
