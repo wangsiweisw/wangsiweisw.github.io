@@ -77,6 +77,12 @@ export class Sheet {
   deg = (c: number) => `${Math.round(this.temp(c))}°${this.units}`;
   delta = (c: number) => `${Math.round(this.units === 'F' ? (c * 9) / 5 : c)}°${this.units}`;
 
+  /** "5,500 ft" or "1700 m", rounded to `step` (500 ft or 100 m unless told otherwise). */
+  height = (m: number, step = this.units === 'F' ? 500 : 100) => {
+    const v = Math.round((this.units === 'F' ? m / 0.3048 : m) / step) * step;
+    return this.units === 'F' ? `${v.toLocaleString('en-US')} ${this.zh ? '英尺' : 'ft'}` : `${v} ${this.zh ? '米' : 'm'}`;
+  };
+
   text = (x: number, y: number, s: string, size: number, o: Ink = {}) => {
     this.out.push(
       `<text x="${r1(x)}" y="${r1(y)}" font-family="${esc(o.face === 'display' ? this.display : this.body)}" font-size="${size}" font-weight="${o.weight ?? 400}"` +

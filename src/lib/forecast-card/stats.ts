@@ -39,11 +39,15 @@ const quantile = (sorted: number[], p: number) => {
   return sorted[lo] + (sorted[Math.min(lo + 1, sorted.length - 1)] - sorted[lo]) * (i - lo);
 };
 
+/** An hour's new snow, cm, from its precipitation (mm), temperature and dew point (°C) and the model's own snowfall (cm). */
+export type SnowRule = (p: number, t: number, td: number | null, own: number | null) => number;
+export const ownSnow: SnowRule = (_p, _t, _td, own) => own ?? 0;
+
 /**
  * Every member's daily totals and extremes, keyed by local date, in a fixed member order (`null` where a member has
  * fewer than 20 valid hours that day), so a member can be followed across days.
  */
-export function memberSeries(h: Hourly): Map<string, (MemberDay | null)[]> {
+export function memberSeries(h: Hourly, snow = ownSnow): Map<string, (MemberDay | null)[]> {
   const suffixes = Object.keys(h)
     .filter((k) => k === 'temperature_2m' || k.startsWith('temperature_2m_member'))
     .map((k) => k.slice('temperature_2m'.length));
@@ -58,14 +62,21 @@ export function memberSeries(h: Hourly): Map<string, (MemberDay | null)[]> {
       const T = h[`temperature_2m${s}`] as (number | null)[];
       const P = (h[`precipitation${s}`] ?? []) as (number | null)[];
       const S = (h[`snowfall${s}`] ?? []) as (number | null)[];
+      const D = (h[`dew_point_2m${s}`] ?? []) as (number | null)[];
       const ok = idx.filter((i) => num(T[i]) && num(P[i]));
       if (ok.length < 20) return null;
-      // rain is whatever precipitation isn't snow, hour by hour
-      const snowWater = (i: number) => (num(S[i]) ? (S[i] as number) / SNOW_CM_PER_MM : 0);
+      let [p, r, sn] = [0, 0, 0];
+      for (const i of ok) {
+        const cm = snow(P[i]!, T[i]!, D[i] ?? null, S[i] ?? null);
+        p += P[i]!;
+        sn += cm;
+        // rain is whatever precipitation isn't snow, hour by hour
+        r += Math.max(0, P[i]! - cm / SNOW_CM_PER_MM);
+      }
       return {
-        p: ok.reduce((a, i) => a + (P[i] as number), 0),
-        r: ok.reduce((a, i) => a + Math.max(0, (P[i] as number) - snowWater(i)), 0),
-        sn: ok.reduce((a, i) => a + (num(S[i]) ? (S[i] as number) : 0), 0),
+        p,
+        r,
+        sn,
         tx: Math.max(...ok.map((i) => T[i] as number)),
         tn: Math.min(...ok.map((i) => T[i] as number)),
       };
@@ -97,7 +108,7 @@ export function summarize(members: MemberDay[]): DayStat {
   };
 }
 
-/** An archive `daily` block: ERA5 rain and all precipitation in mm, snowfall in cm, temperatures in °C. */
+/** Past days one by one: rain and all precipitation in mm, snowfall in cm, temperatures in °C. */
 export type Daily = {
   time: string[];
   precipitation_sum: (number | null)[];
@@ -107,7 +118,20 @@ export type Daily = {
   temperature_2m_min: (number | null)[];
 };
 
-/** Climatology for a calendar day: every year's days within ±`halfWidth` days of it. `daily` is an archive `daily` block. */
+/** Past days from an archive's hours, with rain and snow told apart the same way as in the forecast. */
+export function dailyFrom(blocks: Hourly[], snow = ownSnow): Daily {
+  const days = blocks.flatMap((b) => [...memberSeries(b, snow)].flatMap(([d, [m]]) => (m ? [[d, m] as const] : [])));
+  return {
+    time: days.map(([d]) => d),
+    precipitation_sum: days.map(([, m]) => m.p),
+    rain_sum: days.map(([, m]) => m.r),
+    snowfall_sum: days.map(([, m]) => m.sn),
+    temperature_2m_max: days.map(([, m]) => m.tx),
+    temperature_2m_min: days.map(([, m]) => m.tn),
+  };
+}
+
+/** Climatology for a calendar day: every year's days within ±`halfWidth` days of it. */
 export function climatology(
   daily: Daily,
   isoDay: string,

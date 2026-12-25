@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CardData } from './fetch';
 import type { DayStat } from './stats';
-import { verdict } from './text';
+import { seasonWindows } from './stats';
+import { seasonLabel, verdict } from './text';
 
-const fmt = { temp: (c: number) => `${Math.round(c)}°C`, delta: (c: number) => `${Math.round(c)}°C` };
+const fmt = { temp: (c: number) => `${Math.round(c)}°C`, delta: (c: number) => `${Math.round(c)}°C`, height: (m: number, step = 100) => `${Math.round(m / step) * step} m` };
 const day = (o: Partial<DayStat>): DayStat => ({ n: 52, pRain: 40, pWet: 40, pHeavy: 5, pSnow: 0, snow: [0, 0, 0], hi: [5, 8, 11], lo: [0, 3, 5], ...o });
 
 function card(o: { target?: Partial<DayStat>; models?: Record<string, number>; today?: string; normalHi?: number; scores?: boolean } = {}): CardData {
@@ -15,6 +16,8 @@ function card(o: { target?: Partial<DayStat>; models?: Record<string, number>; t
     org: { en: '', zh: '' },
     byDay: { [target]: day({ ...o.target, pRain: p, pWet: p }) },
     range: null,
+    wet: null,
+    snowLine: {},
   }));
   return {
     place: { name: 'Seattle', lat: 47.6, lon: -122.3 },
@@ -23,6 +26,7 @@ function card(o: { target?: Partial<DayStat>; models?: Record<string, number>; t
     to: target,
     days: [target],
     models,
+    terrain: null,
     missing: [],
     pooled: { [target]: t },
     atDay: t,
@@ -37,6 +41,14 @@ function card(o: { target?: Partial<DayStat>; models?: Record<string, number>; t
     seasons: [],
   };
 }
+
+describe('seasonLabel', () => {
+  it('names the whole season even when the oldest window is a stub', () => {
+    const d = { ...card(), seasons: seasonWindows('2026-12-27', '2026-12-24') };
+    expect(d.seasons[0]).toEqual({ start: '2024-02-01', end: '2024-02-07' });
+    expect(seasonLabel(d, 'en')).toBe('Nov 15–Feb 7, 2024–2026');
+  });
+});
 
 describe('verdict', () => {
   it('puts the chance in tenths and compares with normal', () => {
@@ -69,6 +81,20 @@ describe('verdict', () => {
     expect(verdict(card({ target: { pRain: 10, pSnow: 70, hi: [-5, -3, 0] } }), 'en', fmt).headline[0]).toBe('Wed, Dec 9: about a 7 in 10 chance of snow');
     expect(verdict(card({ target: { pRain: 40, pSnow: 35 } }), 'en', fmt).headline[0]).toBe('Wed, Dec 9: about a 4 in 10 chance of rain; 35% for snow');
     expect(verdict(card({ target: { pRain: 40, pSnow: 35 } }), 'zh', fmt).headline[0]).toBe('12/9（周三）大约四成会下雨，下雪也有 35%');
+  });
+
+  it('says which side of the snow line a place in the mountains is on', () => {
+    const d = card({ target: { pRain: 90, pWet: 95 }, models: { AIFS: 90, IFS: 92 } });
+    // saturated air at 5 °C and 8 °C: snow starts (5 − 0.8) / 6.5 and (8 − 0.8) / 6.5 km up
+    d.models[0].wet = Array.from({ length: 5 }, () => [{ t: 5, rh: 1, p: 10 }]);
+    d.models[1].wet = Array.from({ length: 5 }, () => [{ t: 8, rh: 1, p: 10 }]);
+    d.terrain = { here: 1224, lo: 700, hi: 3200 };
+    expect(verdict(d, 'zh', fmt).lede).toContain('雪线平均在 1900–2300 m，这里（1220 m）比它低，多半是雨。');
+    d.terrain = { here: 3000, lo: 2500, hi: 3900 };
+    for (const m of d.models) m.wet = m.wet!.map(() => [{ t: -12, rh: 1, p: 10 }]);
+    expect(verdict(d, 'en', fmt).lede).toContain("It's cold enough for snow at every height around here.");
+    d.terrain = null;
+    expect(verdict(d, 'zh', fmt).lede).not.toContain('雪线');
   });
 
   it('quotes the past hit rate for forecasts a few days out', () => {

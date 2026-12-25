@@ -1,22 +1,25 @@
 // Draws the weather card (rain, snow, highs and lows for a day or a range) on the shared sheet from draw.ts.
 import type { CardData, Lang } from './fetch';
 import { C, INNER, LAB, RAMP, Sheet, r1, type Drawn, type Fonts, type Measure, type Units } from './draw';
+import { elevationPanel } from './elevation-panel';
+import { dayFrame, dayHeader, picked, snowDepth } from './parts';
 import { LEADS, SNOW_CM, amountsSplit, daysBetween, type DayStat } from './stats';
-import { T, dayLabel, md, seasonLabel, verdict, weekday } from './text';
+import { T, dayLabel, seasonLabel, verdict } from './text';
 
 export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measure, fonts: Fonts): Drawn {
   const L = T[lang];
   const zh = lang === 'zh';
   const s = new Sheet(lang, units, measure, fonts);
   const { out, text, para, panel, temp } = s;
-  const fmt = { temp: s.deg, delta: s.delta };
+  const fmt = { temp: s.deg, delta: s.delta, height: s.height };
   const v = verdict(d, lang, fmt);
 
   // header
   const place = d.place.detail ? `${d.place.name} · ${d.place.detail}` : d.place.name;
   const lead = daysBetween(d.today, d.from);
-  const inRange = (day: string) => day >= d.from && day <= d.to;
-  s.head(`${place} · ${L.forecastFrom(d.today, lead)}`, v.headline, v.lede);
+  const inRange = picked(d);
+  const height = d.terrain && s.height(d.terrain.here, 10);
+  s.head(`${place}${height ? ` · ${height}` : ''} · ${L.forecastFrom(d.today, lead)}`, v.headline, v.lede);
 
   // the day (or range) vs normal
   const climNote = d.climStatus === 'loading' ? L.climLoading : d.climStatus === 'failed' ? L.climFailed : null;
@@ -44,9 +47,10 @@ export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measu
     const len = daysBetween(d.from, d.to) + 1;
     const span = d.days.filter(inRange).map((day) => d.pooled[day]).filter(Boolean);
     const range = (xs: number[]) => {
-      const a = Math.round(Math.min(...xs));
-      const b = Math.round(Math.max(...xs));
-      return a === b ? `${a}` : `${a}–${b}`;
+      const [a, b] = [Math.round(Math.min(...xs)), Math.round(Math.max(...xs))];
+      const n = (v: number) => `${v}`.replace('-', '−');
+      // "2–4", but "−4 to −2": a dash next to a minus sign can't be read
+      return a === b ? n(a) : a < 0 ? `${n(a)}${zh ? ' 到 ' : ' to '}${n(b)}` : `${a}–${b}`;
     };
     const wa = Math.round(r.rainDays[0]);
     const wb = Math.round(r.rainDays[2]);
@@ -61,35 +65,20 @@ export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measu
     ]);
   }
 
-  /** Weekday and date over each day's column; the picked days stand out. */
-  const dayHeader = (x: number, lab: number, cw: number) => {
-    d.days.forEach((day, i) => {
-      const cx = x + lab + cw * (i + 0.5);
-      const pick = inRange(day);
-      const o = { fill: pick ? C.accent : C.muted, weight: pick ? 700 : 400, anchor: 'middle' };
-      text(cx, s.y + 10, weekday(day, lang).replace('周', ''), 10, o);
-      text(cx, s.y + 23, md(day, 'zh'), 9.5, o);
-    });
-    s.y += 32;
-  };
-
   // chance strip: one row per model, plus normal
   const strip = (title: string, sub: string, field: 'pRain' | 'pSnow', climField: 'pRain' | 'pSnow') =>
     panel(title, sub, (x) => {
       const lab = LAB;
       const cw = (INNER - lab) / d.days.length;
       const rowh = 28;
-      dayHeader(x, lab, cw);
+      dayHeader(s, d, x, lab, cw);
       const rows: { name: string; org: string; vals: (number | null)[]; normal?: boolean }[] = d.models.map((m) => ({
         name: m.name,
         org: m.org[lang],
         vals: d.days.map((day) => m.byDay[day]?.[field] ?? null),
       }));
       if (d.clim) rows.push({ name: L.normalRow[0], org: L.normalRow[1], vals: d.days.map((day) => d.clim![day][climField]), normal: true });
-      const i0 = d.days.findIndex(inRange);
-      const n = d.days.filter(inRange).length;
-      if (i0 >= 0)
-        out.push(`<rect x="${r1(x + lab + cw * i0 - 1)}" y="${s.y - 3}" width="${r1(cw * n + 2)}" height="${rows.length * (rowh + 2) + 4}" rx="6" fill="none" stroke="${C.accent}" stroke-width="1.6"/>`);
+      dayFrame(s, d, x, lab, cw, s.y - 3, rows.length * (rowh + 2) + 4);
       rows.forEach((row) => {
         text(x, s.y + 12, row.name, 11, { weight: 700 });
         text(x, s.y + 24, row.org, 9, { fill: C.muted });
@@ -114,17 +103,15 @@ export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measu
   if (snowy) strip(L.snowTitle, L.snowSub, 'pSnow', 'pSnow');
 
   // how much snow, each model on its own: they can split into "none" and "plenty", and a pooled middle is a depth no
-  // model forecasts. First the picked days' total, then every day's median with its 10–90% range below.
+  // model forecasts. First the picked days' total (by elevation in mountains), then every day's median with its 10–90%
+  // range below.
+  const byHeight = elevationPanel(s, d);
   if (d.models.some((m) => d.days.some((day) => (m.byDay[day]?.snow[2] ?? 0) >= SNOW_CM))) {
-    const unit = units === 'F' ? (zh ? '英寸' : 'in') : zh ? '厘米' : 'cm';
-    const depth = (cm: number) => (units === 'F' ? cm / 2.54 : cm);
-    const whole = (cm: number) => `${Math.round(depth(cm))}`;
-    // a decimal only where it says something: small amounts
-    const fine = (cm: number) => (depth(cm) < 9.95 ? `${r1(depth(cm))}` : whole(cm));
-    panel(L.amountTitle(unit), L.amountSub, (x) => {
+    const { unit, whole, fine } = snowDepth(s);
+    panel(L.amountTitle(unit), L.amountSub(height), (x) => {
       const lab = LAB;
-      para(x, L.amountTotal(d.from === d.to ? dayLabel(d.from, lang) : L.rangeLabel(d.from, d.to)), 12, 18, INNER, { weight: 600, fill: C.accent });
-      const totals = d.models.flatMap((m) => (m.range ? [{ name: m.name, cm: m.range.snowTotal }] : []));
+      const totals = byHeight ? [] : d.models.flatMap((m) => (m.range ? [{ name: m.name, cm: m.range.snowTotal }] : []));
+      if (totals.length) para(x, L.amountTotal(d.from === d.to ? dayLabel(d.from, lang) : L.rangeLabel(d.from, d.to)), 12, 18, INNER, { weight: 600, fill: C.accent });
       for (const { name, cm } of totals) {
         const [main, more] = L.amountLine(cm[1] >= SNOW_CM ? 'some' : cm[2] >= SNOW_CM ? 'little' : 'none', fine(cm[0]), fine(cm[1]), fine(cm[2]), unit);
         s.y += 20;
@@ -133,10 +120,10 @@ export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measu
         if (more) text(x + lab + measure(main, 13, 700, 'body') + 8, s.y - 5, more, 11, { fill: C.muted });
       }
       if (amountsSplit(totals.map((t) => t.cm[1]))) para(x, L.amountSplit, 11, 17, INNER, { fill: C.muted });
-      s.y += 10;
+      if (totals.length) s.y += 10;
       const cw = (INNER - lab) / d.days.length;
       const rowh = 34;
-      dayHeader(x, lab, cw);
+      dayHeader(s, d, x, lab, cw);
       d.models.forEach((m) => {
         text(x, s.y + 15, m.name, 11, { weight: 700 });
         text(x, s.y + 27, m.org[lang], 9, { fill: C.muted });
@@ -154,12 +141,8 @@ export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measu
         });
         s.y += rowh + 2;
       });
-      const i0 = d.days.findIndex(inRange);
-      const n = d.days.filter(inRange).length;
-      if (i0 >= 0) {
-        const hgt = d.models.length * (rowh + 2);
-        out.push(`<rect x="${r1(x + lab + cw * i0 - 1)}" y="${s.y - hgt - 3}" width="${r1(cw * n + 2)}" height="${hgt + 4}" rx="6" fill="none" stroke="${C.accent}" stroke-width="1.6"/>`);
-      }
+      const hgt = d.models.length * (rowh + 2);
+      dayFrame(s, d, x, lab, cw, s.y - hgt - 3, hgt + 4);
     });
   }
 
@@ -268,5 +251,5 @@ export function renderCard(d: CardData, lang: Lang, units: Units, measure: Measu
     s.y += H;
   });
 
-  return s.finish(L.foot, L.source, v.headline.join('. '));
+  return s.finish(L.foot + (d.terrain ? L.footTerrain : ''), L.source, v.headline.join('. '));
 }

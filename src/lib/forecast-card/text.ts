@@ -1,5 +1,6 @@
 // Forecast card wording in English and Chinese, and the rules that turn the numbers into a short verdict (no LLM).
 import type { CardData, Lang } from './fetch';
+import { snowLine } from './snowline';
 import { addDays, daysBetween } from './stats';
 
 const WD = { en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], zh: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] };
@@ -28,7 +29,9 @@ export const T = {
     snowTitle: 'Chance of snow each day (%)',
     snowSub: 'Share with ≥1 cm of snow; dashed row: a normal year.',
     amountTitle: (unit: string) => `How much snow each day (${unit})`,
-    amountSub: 'New snow, before it settles or melts, at 7 cm per 10 mm of water (cold, dry snow piles up deeper). Big number: the middle of that model\'s versions; small: its 10–90% range. Averaged over a wide grid square: in mountains, expect less in the valley and more up high.',
+    /** `height`: set in mountains, where rain and snow are told apart at the place's own elevation */
+    amountSub: (height: string | null) =>
+      `New snow${height ? ` at this elevation (${height})` : ''}, before it settles or melts, at 7 cm per 10 mm of water (cold, dry snow piles up deeper). Big number: the middle of that model's versions; small: its 10–90% range.${height ? '' : ' Averaged over a wide grid square.'}`,
     amountTotal: (when: string) => `Total for ${when}, model by model`,
     /** a model's total: the amount, then how sure */
     amountLine: (kind: 'some' | 'little' | 'none', lo: string, mid: string, hi: string, unit: string) =>
@@ -45,6 +48,7 @@ export const T = {
     saidDry: ['Said "dry"', '→ stayed dry'],
     guess: (b: number) => `- - Just guessing (blue line): ${b}% of these days are wet`,
     foot: 'Data: Open-Meteo. Ensembles: ECMWF AIFS & IFS (51 members each), NOAA GEFS (31), Canada GEM (21) past 15 days. Rain is the precipitation that isn\'t snow. Normals (20 years) and scores use ERA5 reanalysis (≈25 km grid, not a weather station).',
+    footTerrain: ' In mountains, what falls counts as snow or rain by the wet-bulb temperature at each height, half and half at 0.8°C (33.5°F), the same way for every model and for past years.',
     source: 'siweiwang.me/forecast',
     na: 'no forecast this far out',
   },
@@ -63,7 +67,8 @@ export const T = {
     snowTitle: '每天下雪的概率（%）',
     snowSub: '新雪 ≥1 厘米的比例；虚线一行是往年。',
     amountTitle: (unit: string) => `每天下多厚的雪（${unit}）`,
-    amountSub: '新雪的厚度，没算压实和融化，按 10 毫米水 = 7 厘米雪折算（干冷的雪会更厚）。大字是这个模型的中位数，小字是 10%–90% 的范围。数字是一大片网格的平均：在山区，山谷通常更少，高处更多。',
+    amountSub: (height: string | null) =>
+      `新雪的厚度${height ? `，按这里的海拔（${height}）算` : ''}，没算压实和融化，按 10 毫米水 = 7 厘米雪折算（干冷的雪会更厚）。大字是这个模型的中位数，小字是 10%–90% 的范围。${height ? '' : '数字是一大片网格的平均。'}`,
     amountTotal: (when: string) => `${when}总雪量，各模型分开看`,
     amountLine: (kind: 'some' | 'little' | 'none', lo: string, mid: string, hi: string, unit: string) =>
       kind === 'some' ? [`约 ${mid} ${unit}`, `八成可能在 ${lo}–${hi} ${unit}`] : kind === 'little' ? ['多半没什么雪', `一成可能超过 ${hi} ${unit}`] : ['几乎没有', ''],
@@ -79,6 +84,7 @@ export const T = {
     saidDry: ['说「不下」', '→ 真没下'],
     guess: (b: number) => `- - 随便猜（对比蓝线）：本来 ${b}% 的天会下`,
     foot: '数据：Open-Meteo。集合预报：ECMWF AIFS 和 IFS（各 51 个成员）、NOAA GEFS（31），超过 15 天加上加拿大 GEM（21）。雨 = 降水里不是雪的部分。往年（20 年）和准确率对照 ERA5 再分析（约 25 公里网格，不是站点实测）。',
+    footTerrain: '在山区，雨和雪按各个高度的湿球温度来分（0.8°C 时各占一半），每个模型和往年都用同一套算法。',
     source: 'siweiwang.me/forecast',
     na: '预报还到不了',
   },
@@ -87,13 +93,14 @@ export const T = {
 /** "Nov 24–Jan 20 in 2024–25 and 2025–26" style label for the scored windows. */
 export function seasonLabel(d: CardData, lang: Lang): string {
   if (!d.seasons.length) return '';
-  const w = d.seasons[0];
+  // the whole stretch of the year, not one cut short by where the archive starts or ends
+  const w = d.seasons.reduce((a, b) => (daysBetween(b.start, b.end) > daysBetween(a.start, a.end) ? b : a));
   const years = [...new Set(d.seasons.map((s) => s.start.slice(0, 4)))];
   const span = `${md(w.start, lang)}–${md(w.end, lang)}`;
   return lang === 'zh' ? `${span}，${years[0]}–${years.at(-1)} 年` : `${span}, ${years[0]}–${years.at(-1)}`;
 }
 
-type Fmt = { temp: (c: number) => string; delta: (c: number) => string };
+type Fmt = { temp: (c: number) => string; delta: (c: number) => string; height: (m: number, step?: number) => string };
 
 const nearestScore = (d: CardData, lead: number) =>
   d.scores?.reduce((best, x) => (Math.abs(x.lead - lead) < Math.abs(best.lead - lead) ? x : best), d.scores[0]);
@@ -135,6 +142,24 @@ function confidence(d: CardData, lang: Lang, saidWet: boolean): string {
 function missingModels(d: CardData, lang: Lang) {
   if (!d.missing.length) return '';
   return lang === 'zh' ? `${d.missing.join('、')} 这次没拿到，没有算进来。` : `${d.missing.join(' and ')} couldn't be loaded this time and ${d.missing.length > 1 ? "aren't" : "isn't"} counted.`;
+}
+
+/** In mountains: where the snow line sits over the picked days, model by model, and which side of it this place is on. */
+function snowLineSentence(d: CardData, lang: Lang, fmt: Fmt, pWet: number): string {
+  const land = d.terrain;
+  const mid = land ? d.models.flatMap((m) => (m.wet ? (snowLine(m.wet, land.here)?.slice(1, 2) ?? []) : [])) : [];
+  if (!land || !mid.length || pWet < 25) return '';
+  const zh = lang === 'zh';
+  const [lo, hi] = [Math.min(...mid), Math.max(...mid)];
+  if (hi < land.lo) return zh ? '附近不管多高，下的都是雪。' : "It's cold enough for snow at every height around here.";
+  if (lo > land.hi) return zh ? '附近最高的地方下的也是雨。' : "It's too warm for snow even on the highest ground nearby.";
+  const [a, b] = [fmt.height(lo), fmt.height(hi)];
+  // "1700–2100 m", with the unit once
+  const span = a === b ? a : `${a.split(' ')[0]}–${b}`;
+  const here = fmt.height(land.here, 10);
+  if (land.here < lo - 150) return zh ? `雪线平均在 ${span}，这里（${here}）比它低，多半是雨。` : `The snow line averages ${span}; here, at ${here}, it's mostly rain.`;
+  if (land.here > hi + 150) return zh ? `雪线平均在 ${span}，这里（${here}）比它高，多半是雪。` : `The snow line averages ${span}; here, at ${here}, it's mostly snow.`;
+  return zh ? `雪线平均在 ${span}，这里（${here}）就在它附近，雨雪都有可能。` : `The snow line averages ${span}, close to here (${here}), so it can go either way.`;
 }
 
 /** Headline (one or two short lines) and a few sentences, from simple rules on the numbers. */
@@ -179,6 +204,7 @@ function dayVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; le
   }
   parts.push(disagreement(reaching.map((m) => ({ name: m.name, p: snowy ? m.byDay[d.from].pSnow : m.byDay[d.from].pRain })), lang));
   if (!snowy) parts.push(disagreement(reaching.map((m) => ({ name: m.name, p: m.byDay[d.from].pSnow })), lang, true));
+  parts.push(snowLineSentence(d, lang, fmt, t.pWet));
   parts.push(missingModels(d, lang));
   parts.push(confidence(d, lang, t.pWet >= 50));
   return { headline, lede: parts.filter(Boolean).join(zh ? '' : ' ') };
@@ -238,6 +264,7 @@ function rangeVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; 
     );
   parts.push(disagreement(d.models.filter((m) => m.range).map((m) => ({ name: m.name, p: snowy ? m.range!.pAnySnow : m.range!.pAnyRain })), lang));
   if (!snowy) parts.push(disagreement(d.models.filter((m) => m.range).map((m) => ({ name: m.name, p: m.range!.pAnySnow })), lang, true));
+  parts.push(snowLineSentence(d, lang, fmt, r.pAnyWet));
   parts.push(missingModels(d, lang));
   parts.push(confidence(d, lang, r.pAnyWet >= 50 && (snowy ? r.snowDays : r.rainDays)[1] >= len / 2));
   return { headline, lede: parts.filter(Boolean).join(zh ? '' : ' ') };

@@ -24,7 +24,8 @@ describe.runIf(live)('against the real Open-Meteo', () => {
   const today = localToday();
   report('weather card', async () => {
     const d = await loadCard(place, addDays(today, 1), addDays(today, 2), () => {});
-    return `models ${d.models.map((m) => m.name).join(', ')}; missing ${d.missing.join(', ') || 'none'}; normals ${d.climStatus}; past scores ${d.scoresStatus}`;
+    const line = d.models.map((m) => `${m.name} ${Math.round(m.snowLine[d.from] ?? NaN)}`).join(', ');
+    return `models ${d.models.map((m) => m.name).join(', ')}; missing ${d.missing.join(', ') || 'none'}; normals ${d.climStatus}; past scores ${d.scoresStatus}; ground ${d.terrain ? `${d.terrain.lo}–${d.terrain.hi} m around ${d.terrain.here} m, snow line ${line}` : 'flat'}`;
   });
   report('night-sky card', async () => {
     const d = await loadSky(place, addDays(today, 3), () => {});
