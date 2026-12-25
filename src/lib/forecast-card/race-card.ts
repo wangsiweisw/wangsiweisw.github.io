@@ -125,7 +125,8 @@ export function renderRace(d: RaceData, lang: Lang, units: Units, measure: Measu
     return a === b ? `${a}` : `${a}–${b}`;
   };
   const band = heatBand(score);
-  const verdict = !band.pct ? L.never : band.pct[1] === 0 || (goalPace && seconds(band.pct) === '0') ? (t0 <= -5 ? L.cold : L.fine) : goalPace ? L.slow(seconds(band.pct), unit) : L.slowPct(`${band.pct[0]}–${band.pct[1]}`);
+  // half a percent or less is lost in the noise of a race
+  const verdict = !band.pct ? L.never : band.pct[1] <= 0.5 ? (t0 <= -5 ? L.cold : L.fine) : goalPace ? L.slow(seconds(band.pct), unit) : L.slowPct(`${band.pct[0]}–${band.pct[1]}`);
   const headline = [L.head(dayLabel(d.date, lang), start, s.deg(t0).replace('-', '−'), s.deg(t1).replace('-', '−'), usual), verdict];
   const join = zh ? '、' : ', ';
   const felt = chill(t0, wind);
