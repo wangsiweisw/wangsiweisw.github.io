@@ -1,0 +1,196 @@
+---
+// "Lately" on the home page: one teaser for each live section (newest album, newest pour, the year's running, newest post,
+// the forecast lab), all picked when the site is built. No JavaScript.
+import { isLive } from '../data/nav';
+import { albums } from '../lib/albums';
+import { beans } from '../lib/beans';
+import { pours } from '../lib/coffee';
+import { srcset, type Photo } from '../lib/photos';
+import { formatDate, getPosts } from '../lib/posts';
+import { METERS_PER_MILE, running } from '../lib/running';
+
+const month = (d: Date | string, year = true) => new Date(d).toLocaleDateString('en-US', { month: year ? 'short' : 'long', ...(year && { year: 'numeric' }), timeZone: 'UTC' });
+const whole = (n: number) => Math.round(n).toLocaleString('en-US');
+
+const album = isLive('/photos') ? albums[0] : undefined;
+const pour = isLive('/coffee') ? pours[0] : undefined;
+const pictures: { href: string; section: string; title: string; note: string; photo: Photo; cover?: string }[] = [
+  ...(album ? [{ href: `/photos/${album.id}/`, section: 'Photography', title: album.title, note: [album.subtitle, album.when].filter(Boolean).join(' · '), photo: album.cover, cover: album.id }] : []),
+  ...(pour
+    ? [{ href: '/coffee/', section: 'Coffee', title: pour.photo.title ?? `A ${pour.pattern}`, note: [pour.photo.date && `Poured ${month(pour.photo.date)}`, `${beans.length} coffees on the bean map`].filter(Boolean).join(' · '), photo: pour.photo }]
+    : []),
+];
+
+const year = isLive('/running') ? running.years.at(-1) : undefined;
+const post = isLive('/blog') ? (await getPosts('en'))[0] : undefined;
+---
+
+<section class="lately" aria-labelledby="lately">
+  <h2 id="lately">Lately</h2>
+  <div class="pictures">
+    {
+      pictures.map(({ href, section, title, note, photo, cover }) => (
+        <a class="card" href={href}>
+          <span class:list={['frame', photo.height > photo.width && 'tall']} style={cover && `view-transition-name: cover-${cover}`}>
+            <span class="ph" style={`background-image: url(${photo.placeholder})`} aria-hidden="true" />
+            <picture>
+              <source type="image/avif" srcset={srcset(photo.avif)} sizes="(min-width: 720px) 36rem, 100vw" />
+              <img
+                src={photo.webp.find((v) => v.width >= 960)?.url ?? photo.webp.at(-1)!.url}
+                srcset={srcset(photo.webp)}
+                sizes="(min-width: 720px) 36rem, 100vw"
+                width={photo.width}
+                height={photo.height}
+                alt={photo.alt ?? ''}
+                loading="lazy"
+                decoding="async"
+              />
+            </picture>
+          </span>
+          <span class="kicker">{section}</span>
+          <span class="title">{title}</span>
+          <span class="note">{note}</span>
+        </a>
+      ))
+    }
+  </div>
+
+  <div class="notes">
+    <a class="card" href="/forecast/">
+      <span class="kicker">Forecast lab</span>
+      <span class="title">How sure is the forecast?</span>
+      <span class="note">AI and physics models side by side, with a card to save for a trip, a night sky or a race.</span>
+    </a>
+    {
+      year && (
+        <a class="card" href="/running/">
+          <span class="kicker">Running</span>
+          <span class="title">
+            <span class="mi">{whole(year.meters / METERS_PER_MILE)} miles</span>
+            <span class="km">{whole(year.meters / 1000)} km</span> in {year.year}
+          </span>
+          <span class="note">
+            {year.runs} runs through {month(`${running.through}-01`, false)}, and {running.halfMarathons} half marathons so far.
+          </span>
+        </a>
+      )
+    }
+    {
+      post && (
+        <a class="card" href={`/blog/${post.id}/`}>
+          <span class="kicker">Blog</span>
+          <span class="title">{post.data.title}</span>
+          <span class="note">
+            {formatDate(post.data.date)}
+            {post.data.translation && ' · English and 中文'}
+          </span>
+        </a>
+      )
+    }
+  </div>
+</section>
+
+<style>
+  .lately {
+    padding: 3rem 0 1rem;
+  }
+  h2 {
+    margin: 0 0 1.5rem;
+    padding-top: 2.5rem;
+    border-top: 1px solid var(--rule);
+    font: 400 clamp(1.9rem, 4vw, 2.6rem) / 1 var(--display);
+    letter-spacing: -0.025em;
+  }
+  .pictures,
+  .notes {
+    display: grid;
+    gap: 2.25rem 2rem;
+  }
+  .notes {
+    margin-top: 2.5rem;
+    gap: 0 2rem;
+  }
+  .card {
+    display: block;
+    text-decoration: none;
+  }
+  .card > span {
+    display: block;
+  }
+  .frame {
+    position: relative;
+    aspect-ratio: 3 / 2;
+    margin-bottom: 1rem;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: var(--surface);
+    transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.45s ease;
+  }
+  .frame.tall {
+    aspect-ratio: 1;
+  }
+  .card:hover .frame {
+    transform: translateY(-4px);
+    box-shadow: 0 22px 40px -26px rgba(40, 30, 20, 0.55);
+  }
+  .ph {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+    filter: blur(14px);
+    transform: scale(1.1);
+  }
+  img {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .title {
+    margin-top: 0.35rem;
+    font: 400 1.6rem / 1.15 var(--display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    transition: color var(--ease);
+  }
+  .notes .title {
+    font-size: 1.35rem;
+    line-height: 1.25;
+  }
+  .card:hover .title {
+    color: var(--accent);
+  }
+  .note {
+    margin-top: 0.4rem;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+  .notes .card {
+    padding: 1.25rem 0;
+    border-top: 1px solid var(--rule);
+  }
+  /* miles or kilometres, whichever the visitor has picked on the pages with a units switch */
+  .km,
+  :global(html[data-units='metric']) .mi {
+    display: none;
+  }
+  :global(html[data-units='metric']) .km {
+    display: inline;
+  }
+  @media (min-width: 720px) {
+    .pictures {
+      grid-template-columns: 7fr 5fr;
+    }
+    /* same height, different widths */
+    .pictures .frame {
+      aspect-ratio: auto;
+      height: clamp(16rem, 32vw, 23rem);
+    }
+    .notes {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+</style>

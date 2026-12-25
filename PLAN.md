@@ -103,7 +103,7 @@ Mark any placeholder content in code or content files with `TODO(owner)`.
   - Map WMO weather codes to a small icon set (inline SVG).
   - Caption from `site.yaml`, default: *"I build ML models that try to get this right."*
   - Skeleton while loading; cache response in `sessionStorage` for 30 min; on any error, hide the card entirely (never show a broken state).
-- **Section teasers** (built at build time): latest photo, latest coffee pour, year-to-date running distance, latest blog post. Each links to its page.
+- **Section teasers** ✅ (`Lately.astro`, built at build time, no JS): newest album, newest pour, the year's running distance, newest blog post, and the forecast lab. Each links to its page.
 
 ### 5.2 Resume
 
