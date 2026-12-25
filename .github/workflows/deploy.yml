@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8]
+        n: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -31,9 +31,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Ask about the past four ways (temporary, never merged)
-        timeout-minutes: 8
-        run: N=${{ matrix.n }} node scripts/_live.mjs
+      - run: pnpm install --frozen-lockfile
+      - name: Look at the live site (temporary, never merged)
+        timeout-minutes: 10
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          node scripts/_live.mjs
 
   deploy:
     needs: build
