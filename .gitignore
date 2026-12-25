@@ -34,3 +34,6 @@ strava-export/
 
 # forecast map data, generated in CI by scripts/forecast-data/build.py
 public/fx/
+
+# Python
+__pycache__/
