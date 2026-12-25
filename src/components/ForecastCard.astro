@@ -62,6 +62,7 @@
   import { RACE, coords, readLink, writeLink, type Mode } from '../lib/forecast-card/link';
   import { md } from '../lib/forecast-card/text';
   import { formatDuration } from '../lib/weather/units';
+  import { currentCity } from '../scripts/fx-place';
 
   /** Draws the card as it stands, in whatever language and units are picked. */
   type Painter = (lang: Lang, units: Units, measure: Measure, fonts: Fonts) => Drawn;
@@ -200,9 +201,8 @@
     token = 0;
 
     connectedCallback() {
-      const lab = document.querySelector<HTMLElement>('forecast-lab');
-      const first = JSON.parse(lab?.dataset.cities ?? '[]')[0];
-      this.place = { name: first?.name ?? 'New York', lat: first?.lat ?? 40.71, lon: first?.lon ?? -74.01 };
+      const { name, lat, lon, detail } = currentCity();
+      this.place = { name, lat, lon, detail };
 
       const link = readLink(location.search);
       // a weather or race card opened after its dates turns into a look back at them
@@ -268,10 +268,6 @@
         else if (link.from < start) this.note(UI[this.lang].past(when, link.to! < start));
       }
       if (link.place) {
-        const place = link.place;
-        // let the lab, map and scores follow too; they listen for this once the page has set up
-        requestAnimationFrame(() => document.dispatchEvent(new CustomEvent('fx-place', { detail: place })));
-        this.place = place;
         this.started = true;
         this.refresh();
         this.closest('section')?.scrollIntoView({ block: 'start' });

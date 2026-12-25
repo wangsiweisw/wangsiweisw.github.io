@@ -101,7 +101,7 @@ const models = [
       Every day each model forecasts the week ahead. Here are those forecasts, made 1 to 7 days in advance, checked
       against what actually happened (ERA5, ECMWF's reconstruction of past weather) for the same place as above.
     </p>
-    <ForecastVerify city={cities[0]} />
+    <ForecastVerify />
   </section>
 
   <section class="notes">
@@ -397,10 +397,11 @@ const models = [
 
 <script>
   import { searchPlaces, type Place } from '../lib/forecast-card/fetch';
-  import { coords, readLink } from '../lib/forecast-card/link';
+  import { coords } from '../lib/forecast-card/link';
   import { getJSON } from '../lib/open-meteo';
+  import type { City } from '../scripts/fx-data';
+  import { cityOf, currentCity, moveTo } from '../scripts/fx-place';
 
-  type City = { id: string; name: string; lat: number; lon: number; detail?: string; tz?: string };
   type Model = { id: string; name: string; org: string; key: string };
   type Series = { key: string; tz?: string; time: number[]; members: (number | null)[][]; precip: (number | null)[][] };
 
@@ -468,16 +469,13 @@ const models = [
     connectedCallback() {
       this.cities = JSON.parse(this.dataset.cities!);
       this.models = JSON.parse(this.dataset.models!);
-      this.city = this.cities[0];
+      this.city = currentCity();
       this.models.forEach((m) => this.on.add(m.key));
 
       this.querySelectorAll<HTMLButtonElement>('[data-city]').forEach((b) =>
         b.addEventListener('click', () => {
-          this.city = this.cities.find((c) => c.id === b.dataset.city)!;
-          this.press('[data-city]', b);
-          (this.querySelector('[data-pin]') as HTMLElement).setAttribute('aria-pressed', 'false');
-          document.dispatchEvent(new CustomEvent('fx-city', { detail: this.city }));
-          this.load();
+          this.press('[data-city], [data-pin]', b);
+          this.go(this.cities.find((c) => c.id === b.dataset.city)!);
         }),
       );
       this.querySelectorAll<HTMLButtonElement>('[data-var]').forEach((b) =>
@@ -501,20 +499,14 @@ const models = [
         this.render();
       });
       // a spot clicked on the map below becomes the chart's location
-      const pin = this.querySelector<HTMLButtonElement>('[data-pin]')!;
       document.addEventListener('fx-pick', (e) => {
         const { lat, lon } = (e as CustomEvent<{ lat: number; lon: number }>).detail;
         const name = coords(lat, lon);
         this.city = { id: `pt${lat.toFixed(2)}_${lon.toFixed(2)}`, name, lat, lon };
-        pin.textContent = `📍 ${name}`;
-        pin.hidden = false;
-        this.querySelectorAll('[data-city]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-        pin.setAttribute('aria-pressed', 'true');
+        this.showPin(name);
         this.load();
         this.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
       });
-      // a place from the search box or a shared card link
-      document.addEventListener('fx-place', (e) => this.choose((e as CustomEvent<Place>).detail));
       this.wireSearch();
       document.addEventListener('unitschange', () => this.render());
       document.addEventListener('pointerdown', (e) => this.querySelector('[data-chart]')!.contains(e.target as Node) || this.dismiss());
@@ -524,19 +516,24 @@ const models = [
       });
       let rt = 0;
       window.addEventListener('resize', () => (clearTimeout(rt), (rt = window.setTimeout(() => this.render(), 150))));
-      // a shared link names its own place (the card passes it on): don't fetch the default city first
-      if (!readLink(location.search).place) this.load();
+      // a shared link can name a place that isn't on the list
+      if (!this.cities.some((c) => c.id === this.city.id)) this.showPin(this.city.name);
+      this.load();
     }
 
-    choose(p: Place) {
-      const pin = this.querySelector<HTMLButtonElement>('[data-pin]')!;
-      this.city = { id: `q${p.lat.toFixed(2)}_${p.lon.toFixed(2)}`, name: p.name, lat: p.lat, lon: p.lon, detail: p.detail };
-      pin.textContent = `📍 ${p.name}`;
-      pin.hidden = false;
-      this.querySelectorAll('[data-city]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-      pin.setAttribute('aria-pressed', 'true');
-      document.dispatchEvent(new CustomEvent('fx-city', { detail: this.city }));
+    /** Show another place, and take the rest of the page along. */
+    go(c: City) {
+      this.city = c;
+      moveTo(c);
       this.load();
+    }
+
+    /** A place that isn't on the list gets a chip of its own. */
+    showPin(name: string) {
+      const pin = this.querySelector<HTMLButtonElement>('[data-pin]')!;
+      pin.textContent = `📍 ${name}`;
+      pin.hidden = false;
+      this.press('[data-city], [data-pin]', pin);
     }
 
     wireSearch() {
@@ -551,7 +548,8 @@ const models = [
         close();
         input.value = '';
         input.blur();
-        this.choose(p);
+        this.showPin(p.name);
+        this.go(cityOf(p));
       };
       const show = () => {
         list.innerHTML = '';

@@ -12,7 +12,7 @@ export type FieldName =
   | 't2m' | 'tp6' | 'u10' | 'v10' | 'msl' | 'z500' | 'tptot' | 'sw' | 'tcc'
   // stargazing: cloud by layer, water vapour column (mm), dew point (°C), 250 hPa jet speed (km/h)
   | 'lcc' | 'mcc' | 'hcc' | 'tcw' | 'd2m' | 'jet';
-export type City = { id: string; name: string; lat: number; lon: number; tz?: string };
+export type City = { id: string; name: string; lat: number; lon: number; detail?: string; tz?: string };
 export type Box = { s: number; n: number; w: number; e: number };
 
 export interface FxSource {
