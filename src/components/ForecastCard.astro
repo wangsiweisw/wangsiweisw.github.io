@@ -29,12 +29,15 @@
   import { HORIZON, MAX_RANGE, addDays, daysBetween, loadCard, localToday, type CardData, type Lang, type Place } from '../lib/forecast-card/fetch';
   import { CARD_W, renderCard } from '../lib/forecast-card/render';
   import { canvasMeasure, cardPng, pageFonts, saveOrShare } from '../lib/forecast-card/export';
+  import { coords, readLink } from '../lib/forecast-card/link';
+  import { md } from '../lib/forecast-card/text';
 
   const UI = {
     en: {
       from: 'From',
       to: 'to',
       tooLong: `Up to ${MAX_RANGE} days at a time.`,
+      past: (when: string, all: boolean) => `This link was for ${when}, which has ${all ? '' : 'partly '}passed. Showing the forecast from today on instead.`,
       save: 'Save image',
       link: 'Copy link',
       idle: 'Scroll here to build a card for the place above.',
@@ -48,6 +51,7 @@
       from: '从',
       to: '到',
       tooLong: `一次最多 ${MAX_RANGE} 天。`,
+      past: (when: string, all: boolean) => `这个链接是 ${when} 的，${all ? '' : '有一部分'}已经过去了。下面是从今天开始的预报。`,
       save: '保存图片',
       link: '复制链接',
       idle: '滚动到这里，为上面选的地方生成卡片。',
@@ -58,9 +62,6 @@
       copied: '链接已复制。',
     },
   };
-
-  const coords = (lat: number, lon: number) =>
-    `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
 
   class ForecastCard extends HTMLElement {
     place!: Place;
@@ -131,15 +132,17 @@
       document.addEventListener('unitschange', () => this.draw());
 
       // a shared link: /forecast/?lat=…&lon=…&name=…&date=…&lang=…#card
-      const q = new URLSearchParams(location.search);
-      const lat = Number(q.get('lat'));
-      const lon = Number(q.get('lon'));
-      if (q.get('lang') === 'zh') this.setLang('zh', false);
-      const iso = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-      const qFrom = iso(q.get('from')) ?? iso(q.get('date'));
-      if (qFrom) this.setDates(qFrom, iso(q.get('to')) ?? qFrom, 'from');
-      if (q.has('lat') && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
-        const place = { name: q.get('name')?.slice(0, 80) || coords(lat, lon), detail: q.get('detail')?.slice(0, 80) || undefined, lat, lon };
+      const link = readLink(location.search);
+      if (link.zh) this.setLang('zh', false);
+      if (link.from) {
+        this.setDates(link.from, link.to!, 'from');
+        if (link.from < today) {
+          const [a, b] = [md(link.from, this.lang), md(link.to!, this.lang)];
+          this.note(UI[this.lang].past(a === b ? a : `${a}–${b}`, link.to! < today));
+        }
+      }
+      if (link.place) {
+        const place = link.place;
         // let the lab, map and scores follow too; they listen for this once the page has set up
         requestAnimationFrame(() => document.dispatchEvent(new CustomEvent('fx-place', { detail: place })));
         this.place = place;
@@ -174,12 +177,20 @@
       this.querySelector('[data-note]')!.textContent = text;
     }
 
+    /** a message in place of the card; as text, since it can hold a name from a link */
+    status(text: string) {
+      const p = document.createElement('p');
+      p.className = 'status';
+      p.textContent = text;
+      this.querySelector('[data-card]')!.replaceChildren(p);
+    }
+
     async refresh() {
       if (!this.started) return;
       const token = ++this.token;
       this.data = null;
       this.toggle(false);
-      this.querySelector('[data-card]')!.innerHTML = `<p class="status">${UI[this.lang].loading(this.place.name)}</p>`;
+      this.status(UI[this.lang].loading(this.place.name));
       this.done = false;
       try {
         await loadCard(this.place, this.from, this.to, (d) => {
@@ -194,7 +205,7 @@
         this.toggle(true);
       } catch {
         if (token !== this.token) return;
-        this.querySelector('[data-card]')!.innerHTML = `<p class="status">${UI[this.lang].failed}</p>`;
+        this.status(UI[this.lang].failed);
       }
     }
 
@@ -335,7 +346,7 @@
     border-radius: 12px;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
   }
-  .status {
+  .frame :global(.status) {
     padding: 2rem 1rem;
     border: 1px dashed var(--rule);
     border-radius: 12px;

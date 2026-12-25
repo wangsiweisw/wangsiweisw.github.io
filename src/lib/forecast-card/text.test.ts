@@ -23,6 +23,7 @@ function card(o: { target?: Partial<DayStat>; models?: Record<string, number>; t
     to: target,
     days: [target],
     models,
+    missing: [],
     pooled: { [target]: t },
     atDay: t,
     range: null,
@@ -48,6 +49,12 @@ describe('verdict', () => {
     const v = verdict(card({ target: { pRain: 38 }, models: { GEFS: 52, GEM: 19 } }), 'zh', fmt);
     expect(v.headline[0]).toBe('12/9（周三）大约四成会下雨');
     expect(v.lede).toContain('模型还对不上：GEFS 52%，GEM 19%');
+  });
+
+  it('says when an ensemble is missing from the card', () => {
+    const d = { ...card({ target: { pRain: 60 } }), missing: ['GEFS'] };
+    expect(verdict(d, 'en', fmt).lede).toContain("GEFS couldn't be loaded this time and isn't counted.");
+    expect(verdict(d, 'zh', fmt).lede).toContain('GEFS 这次没拿到，没有算进来。');
   });
 
   it('says when they split on snow, even if rain leads', () => {

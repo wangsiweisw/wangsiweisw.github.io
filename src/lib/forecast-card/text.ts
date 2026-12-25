@@ -131,6 +131,12 @@ function confidence(d: CardData, lang: Lang, saidWet: boolean): string {
   return out;
 }
 
+/** Never let a card quietly rest on fewer models than usual. */
+function missingModels(d: CardData, lang: Lang) {
+  if (!d.missing.length) return '';
+  return lang === 'zh' ? `${d.missing.join('、')} 这次没拿到，没有算进来。` : `${d.missing.join(' and ')} couldn't be loaded this time and ${d.missing.length > 1 ? "aren't" : "isn't"} counted.`;
+}
+
 /** Headline (one or two short lines) and a few sentences, from simple rules on the numbers. */
 export function verdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; lede: string } {
   return d.from === d.to ? dayVerdict(d, lang, fmt) : rangeVerdict(d, lang, fmt);
@@ -173,6 +179,7 @@ function dayVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; le
   }
   parts.push(disagreement(reaching.map((m) => ({ name: m.name, p: snowy ? m.byDay[d.from].pSnow : m.byDay[d.from].pRain })), lang));
   if (!snowy) parts.push(disagreement(reaching.map((m) => ({ name: m.name, p: m.byDay[d.from].pSnow })), lang, true));
+  parts.push(missingModels(d, lang));
   parts.push(confidence(d, lang, t.pWet >= 50));
   return { headline, lede: parts.filter(Boolean).join(zh ? '' : ' ') };
 }
@@ -230,6 +237,7 @@ function rangeVerdict(d: CardData, lang: Lang, fmt: Fmt): { headline: string[]; 
     );
   parts.push(disagreement(d.models.filter((m) => m.range).map((m) => ({ name: m.name, p: snowy ? m.range!.pAnySnow : m.range!.pAnyRain })), lang));
   if (!snowy) parts.push(disagreement(d.models.filter((m) => m.range).map((m) => ({ name: m.name, p: m.range!.pAnySnow })), lang, true));
+  parts.push(missingModels(d, lang));
   parts.push(confidence(d, lang, r.pAnyWet >= 50 && (snowy ? r.snowDays : r.rainDays)[1] >= len / 2));
   return { headline, lede: parts.filter(Boolean).join(zh ? '' : ' ') };
 }

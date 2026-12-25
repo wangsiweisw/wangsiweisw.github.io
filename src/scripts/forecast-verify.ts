@@ -1,5 +1,7 @@
 // "How did the models do?": past forecasts from AIFS, IFS and GFS (Open-Meteo Previous Runs API: the forecast for each
 // hour as issued 1–7 days earlier) scored against ERA5 reanalysis, which none of the three models produced.
+import { getJSON as ask } from '../lib/open-meteo';
+
 type City = { id: string; name: string; lat: number; lon: number };
 type Model = { key: string; id: string; name: string };
 type Scores = {
@@ -29,11 +31,13 @@ const metric = () => document.documentElement.dataset.units === 'metric';
 const temp = (c: number) => (metric() ? c : (c * 9) / 5 + 32);
 const diff = (c: number) => (metric() ? c : (c * 9) / 5);
 const unit = () => (metric() ? '°C' : '°F');
+/** place names can come from a shared link: never as HTML */
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 async function getJSON(url: string) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(String(res.status));
-  return res.json();
+  const j = await ask(url);
+  if (!j) throw new Error('unavailable');
+  return j;
 }
 
 async function score(city: City): Promise<Scores> {
@@ -170,7 +174,7 @@ class ForecastVerify extends HTMLElement {
     const fmt = (c: number) => `${diff(c).toFixed(1)}${unit()}`;
     this.querySelector('[data-finding]')!.innerHTML =
       best.length >= 2
-        ? `Over the last ${s.days} days in ${this.city.name}, <strong>${best[0].m.name}</strong>’s 5-day forecasts were off by ` +
+        ? `Over the last ${s.days} days in ${esc(this.city.name)}, <strong>${best[0].m.name}</strong>’s 5-day forecasts were off by ` +
           `${fmt(best[0].v)} on average, vs ${best.slice(1).map((b) => `${fmt(b.v)} for ${b.m.name}`).join(' and ')}.`
         : '';
     this.drawMae(s);
@@ -266,7 +270,8 @@ class ForecastVerify extends HTMLElement {
       });
       svg.append(hit);
     });
-    svg.addEventListener('pointerleave', () => {
+    svg.addEventListener('pointerleave', (e) => {
+      if ((e as PointerEvent).pointerType === 'touch') return; // a tap leaves its numbers up
       cross.setAttribute('visibility', 'hidden');
       tip.hidden = true;
     });

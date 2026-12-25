@@ -39,7 +39,7 @@ const models = [
       </form>
       <div class="chips" role="group" aria-label="Variable">
         <button type="button" class="chip" data-var="temp" aria-pressed="true">Temperature</button>
-        <button type="button" class="chip" data-var="precip" aria-pressed="false">Chance of rain</button>
+        <button type="button" class="chip" data-var="precip" aria-pressed="false">Rain or snow</button>
       </div>
     </div>
 
@@ -224,7 +224,8 @@ const models = [
     cursor: pointer;
     font: inherit;
   }
-  .model[aria-pressed='false'] {
+  .model[aria-pressed='false'],
+  .model.missing {
     opacity: 0.4;
   }
   .swatch {
@@ -288,7 +289,7 @@ const models = [
     overflow: visible;
     font-family: var(--body);
   }
-  .status {
+  .chart :global(.status) {
     display: grid;
     place-items: center;
     min-height: 300px;
@@ -392,6 +393,8 @@ const models = [
 
 <script>
   import { searchPlaces, type Place } from '../lib/forecast-card/fetch';
+  import { coords, readLink } from '../lib/forecast-card/link';
+  import { getJSON } from '../lib/open-meteo';
 
   type City = { id: string; name: string; lat: number; lon: number; detail?: string; tz?: string };
   type Model = { id: string; name: string; org: string; key: string };
@@ -420,9 +423,8 @@ const models = [
       `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${city.lat}&longitude=${city.lon}` +
       `&hourly=temperature_2m,precipitation&models=${model.id}&forecast_days=16&timezone=auto&timeformat=unixtime`;
     try {
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      const j = await res.json();
+      const j = await getJSON(url);
+      if (!j) return null;
       const h = j.hourly;
       const tKeys = Object.keys(h).filter((k) => k.startsWith('temperature_2m'));
       const pKeys = Object.keys(h).filter((k) => k.startsWith('precipitation'));
@@ -456,6 +458,8 @@ const models = [
     showRuns = false;
     data = new Map<string, Series | null>();
     loadToken = 0;
+    /** put away the numbers shown for a touched point */
+    dismiss: () => void = () => {};
 
     connectedCallback() {
       this.cities = JSON.parse(this.dataset.cities!);
@@ -496,7 +500,7 @@ const models = [
       const pin = this.querySelector<HTMLButtonElement>('[data-pin]')!;
       document.addEventListener('fx-pick', (e) => {
         const { lat, lon } = (e as CustomEvent<{ lat: number; lon: number }>).detail;
-        const name = `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
+        const name = coords(lat, lon);
         this.city = { id: `pt${lat.toFixed(2)}_${lon.toFixed(2)}`, name, lat, lon };
         pin.textContent = `📍 ${name}`;
         pin.hidden = false;
@@ -509,13 +513,15 @@ const models = [
       document.addEventListener('fx-place', (e) => this.choose((e as CustomEvent<Place>).detail));
       this.wireSearch();
       document.addEventListener('unitschange', () => this.render());
+      document.addEventListener('pointerdown', (e) => this.querySelector('[data-chart]')!.contains(e.target as Node) || this.dismiss());
       new MutationObserver(() => this.render()).observe(document.documentElement, {
         attributes: true,
         attributeFilter: ['data-effective-theme'],
       });
       let rt = 0;
       window.addEventListener('resize', () => (clearTimeout(rt), (rt = window.setTimeout(() => this.render(), 150))));
-      this.load();
+      // a shared link names its own place (the card passes it on): don't fetch the default city first
+      if (!readLink(location.search).place) this.load();
     }
 
     choose(p: Place) {
@@ -602,13 +608,22 @@ const models = [
         this.city.tz = tz;
         document.dispatchEvent(new CustomEvent('fx-tz', { detail: this.city }));
       }
+      // a model that couldn't be loaded says so, rather than just not being drawn
+      this.models.forEach((m, i) => {
+        const b = this.querySelector<HTMLElement>(`.legend [data-model="${m.key}"]`)!;
+        b.classList.toggle('missing', !results[i]);
+        b.querySelector('.m-org')!.textContent = results[i] ? m.org : "couldn't load just now";
+      });
       if (results.every((r) => !r)) return this.status('Could not load the forecasts right now. Try again in a bit.');
       this.render();
     }
 
     status(text: string) {
       const chart = this.querySelector<HTMLElement>('[data-chart]')!;
-      chart.innerHTML = `<p class="status">${text}</p>`;
+      const p = document.createElement('p');
+      p.className = 'status';
+      p.textContent = text; // text, not HTML: it can hold a place name from a link
+      chart.replaceChildren(p);
       (this.querySelector('[data-spread]') as HTMLElement).innerHTML = '';
     }
 
@@ -625,7 +640,7 @@ const models = [
       this.querySelector('[data-title]')!.textContent =
         this.variable === 'temp'
           ? `Temperature in ${this.city.name}, next 15 days`
-          : `Chance of at least 1 mm of rain each day in ${this.city.name}`;
+          : `Chance of at least 1 mm of rain or melted snow each day in ${this.city.name}`;
       (this.querySelector('[data-spread-wrap]') as HTMLElement).hidden = this.variable !== 'temp';
       (this.querySelector('.runs') as HTMLElement).hidden = this.variable !== 'temp';
       if (this.variable === 'temp') {
@@ -728,7 +743,7 @@ const models = [
         return dot;
       });
       svg.append(cross);
-      const hit = el('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent' });
+      const hit = el('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent', style: 'touch-action: pan-y' });
       svg.append(hit);
       host.replaceChildren(svg);
 
@@ -768,8 +783,10 @@ const models = [
         cross.setAttribute('opacity', '0');
         dots.forEach((d) => d.setAttribute('opacity', '0'));
       };
+      hit.addEventListener('pointerdown', (e) => move((e as PointerEvent).clientX));
       hit.addEventListener('pointermove', (e) => move((e as PointerEvent).clientX));
-      hit.addEventListener('pointerleave', leave);
+      hit.addEventListener('pointerleave', (e) => (e as PointerEvent).pointerType !== 'touch' && leave());
+      this.dismiss = leave;
     }
 
     renderSpread() {
@@ -843,7 +860,7 @@ const models = [
       const band = (W - m.l - m.r) / allDays.length;
       const barW = Math.max(3, (band - 8 - 2 * (act.length - 1)) / act.length);
       const y = (p: number) => m.t + (1 - p) * (H - m.t - m.b);
-      const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Daily chance of rain in ${this.city.name}` });
+      const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Daily chance of rain or snow in ${this.city.name}` });
       for (const p of [0, 0.25, 0.5, 0.75, 1]) {
         svg.append(el('line', { x1: m.l, x2: W - m.r, y1: y(p), y2: y(p), stroke: 'var(--rule)' }));
         const lab = el('text', { x: m.l - 8, y: y(p) + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--muted)' });
@@ -887,10 +904,11 @@ const models = [
           tip.style.left = `${cx + 16 + tip.offsetWidth > wrap.width ? cx - tip.offsetWidth - 16 : cx + 16}px`;
           tip.style.top = '3rem';
         });
-        hit.addEventListener('pointerleave', () => (tip.hidden = true));
+        hit.addEventListener('pointerleave', (e) => (e as PointerEvent).pointerType !== 'touch' && (tip.hidden = true));
         svg.append(hit);
       });
       host.replaceChildren(svg);
+      this.dismiss = () => (tip.hidden = true);
     }
 
     summary() {
