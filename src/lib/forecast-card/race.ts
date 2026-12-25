@@ -31,12 +31,15 @@ export interface Race {
 }
 
 /**
- * A goal time as people type it: "1:36:24", "22:08" for a 5K, and "1:45" for a half as an hour and three quarters. Null
- * unless it's a pace someone could run the distance at (between 2:15 and 16:00 a kilometre).
+ * A goal time as people type it: "1:36:24", "13624" on a phone's number pad, a Chinese keyboard's "1：36：24", "22:08" for
+ * a 5K, and "1:45" for a half as an hour and three quarters. Null unless it's a pace someone could run the distance at
+ * (between 2:15 and 16:00 a kilometre).
  */
 export function parseGoal(text: string, dist: Distance): number | null {
+  let s = text.trim().replace(/[：.\s]+/g, ':');
+  if (/^\d{3,6}$/.test(s)) s = s.replace(/\B(?=(\d\d)+$)/g, ':');
   const long = DISTANCES[dist] > 15;
-  const t = parseDuration(long && /^\d{1,2}:\d{2}$/.test(text.trim()) ? `${text.trim()}:00` : text);
+  const t = parseDuration(long && /^\d{1,2}:\d{2}$/.test(s) ? `${s}:00` : s);
   const pace = t && t / DISTANCES[dist];
   return pace && pace >= 135 && pace <= 960 ? t : null;
 }

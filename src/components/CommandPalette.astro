@@ -9,6 +9,11 @@ type Item = { label: string; hint: string; group: string; href?: string; action?
 const items: Item[] = [
   { label: 'Home', hint: '/', group: 'Pages', href: '/' },
   ...visibleNav.map((n) => ({ label: n.label, hint: n.href, group: 'Pages', href: `${n.href}/` })),
+  ...[
+    { label: 'Night sky card', mode: 'sky', keywords: 'stars stargazing astronomy meteor shower moon clear sky cloud 观星' },
+    { label: 'Race day card', mode: 'race', keywords: 'running marathon half pace heat weather 比赛日 跑步' },
+    { label: 'Look back at past forecasts', mode: 'back', keywords: 'verification accuracy what happened 对答案' },
+  ].map(({ label, mode, keywords }) => ({ label, hint: 'Forecast', group: 'Forecast', href: `/forecast/?mode=${mode}#card`, keywords })),
   ...albums.map((a) => ({
     label: a.title,
     hint: [a.subtitle, a.when].filter(Boolean).join(' · '),
