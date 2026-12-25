@@ -222,6 +222,10 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
     - Panels: which night of ten, hour by hour, and cloud by layer from each model's main run (thin high cloud lets bright stars through, low cloud doesn't).
     - The Sun, the Moon and meteor showers are computed in `src/scripts/astro.ts` and `showers.ts` (peaks from the IMO calendar's solar longitudes, so no yearly update). Checked against timeanddate.com and the IMO.
     - Times go by the place's time zone (`clock.ts`): Open-Meteo writes a whole answer with one UTC offset, even across a clock change.
+  - **Look back** (`mode=back`; `back.ts`, `back-card.ts`): up to 14 days that have passed, from February 2024 on. What AIFS, IFS and GFS had forecast 7, 5, 3, 2 and 1 days before each day (their main runs, from the previous-runs API) against what happened.
+    - "What happened" is ERA5; for the week or so it hasn't reached, ECMWF's own analysis (`ecmwf_ifs` in the archive API), and the card says so. Snow is worked out by the same wet-bulb rule on both sides.
+    - The verdict judges forecasts made 3 days before, and always adds that one stretch of days says little about which model is better.
+    - A weather link opened after its dates have passed turns into this card.
 - **Language:** English by default, with a 中文 toggle on the card. The rest of the site stays English.
 - **Export:** the card is one SVG, used on the page and for "Save image", so the two always match. Text is wrapped with canvas `measureText`.
   - To save, the site's fonts are inlined as data URIs, then the SVG is drawn to a canvas at 3× and saved as a PNG. No new dependency.
