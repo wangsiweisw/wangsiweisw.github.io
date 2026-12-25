@@ -36,6 +36,7 @@ jobs:
         timeout-minutes: 10
         run: |
           pnpm exec playwright install --with-deps chromium
+          node scripts/_live2.mjs
           node scripts/_live.mjs
 
   deploy:
