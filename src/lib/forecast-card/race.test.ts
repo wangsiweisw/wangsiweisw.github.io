@@ -78,7 +78,8 @@ describe('a race card', () => {
     const asked = stub();
     const seen: string[] = [];
     const d = await loadRace({ name: 'New York', lat: 40.71, lon: -74.01 }, '2027-01-02', { start: '08:00', dist: 'half', goal: 7200 }, (x) => seen.push(x.pastStatus), now, '2026-12-24');
-    expect(seen).toEqual(['loading', 'ok']);
+    // the forecast at once, then the past years as they come in, five at a time
+    expect(seen).toEqual(['loading', 'loading', 'loading', 'loading', 'ok']);
     expect(d.models.map((m) => m.name)).toEqual(['AIFS', 'IFS', 'GEFS']);
     expect([d.models[0].side.t0.p50, d.models[0].side.t1.p50]).toEqual([9, 11]);
     expect(d.past!.n).toBe(140); // seven days in each of 20 years
