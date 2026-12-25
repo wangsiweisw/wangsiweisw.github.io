@@ -50,3 +50,24 @@ export async function getJSON(url: string, tries = 4): Promise<any> {
   }
   return null;
 }
+
+/** Spans of dates in one request: twenty past years come back in four. */
+const SPANS = 5;
+
+/**
+ * The same question about one place for several spans of dates. One answer per span, in order; null where it can't be had.
+ * Open-Meteo takes a list of places with dates for each, so the place is simply repeated. That counts the same towards
+ * its limits, but four requests are back in half a second where twenty take one or two.
+ */
+export function getSpans(api: string, place: { lat: number; lon: number }, ask: string, spans: { start: string; end: string }[], get: (url: string) => Promise<any> = getJSON): Promise<any>[] {
+  const answers: Promise<any>[] = [];
+  for (let i = 0; i < spans.length; i += SPANS) {
+    const some = spans.slice(i, i + SPANS);
+    const list = (of: (s: (typeof some)[number]) => string | number) => some.map(of).join(',');
+    const url = `${api}?latitude=${list(() => place.lat)}&longitude=${list(() => place.lon)}&timezone=auto&${ask}&start_date=${list((s) => s.start)}&end_date=${list((s) => s.end)}`;
+    const got = get(url);
+    // a single span comes back bare, several as a list
+    answers.push(...some.map(async (_, k) => (some.length === 1 ? await got : ((await got)?.[k] ?? null))));
+  }
+  return answers;
+}

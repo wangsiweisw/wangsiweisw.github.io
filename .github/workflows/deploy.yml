@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3]
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -31,9 +31,15 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-      - name: Ask Open-Meteo for several date ranges at once (temporary, never merged)
-        timeout-minutes: 5
-        run: node scripts/_live.mjs
+      - run: pnpm install --frozen-lockfile
+      - name: Compare with the live site (temporary, never merged)
+        timeout-minutes: 12
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm build > /tmp/build.txt 2>&1 || tail -40 /tmp/build.txt
+          (pnpm exec astro preview --port 4321 > /tmp/preview.txt 2>&1 &)
+          sleep 6
+          N=${{ matrix.n }} node scripts/_live.mjs
 
   deploy:
     needs: build

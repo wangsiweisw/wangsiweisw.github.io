@@ -90,7 +90,7 @@ function ticks(max: number): number[] {
 export function renderBack(d: BackData, lang: Lang, units: Units, measure: Measure, fonts: Fonts): Drawn {
   const L = T[lang];
   const s = new Sheet(lang, units, measure, fonts);
-  const { out, text, panel, para, zh } = s;
+  const { out, text, panel, zh } = s;
   const feet = units === 'F';
   const snow = snowDepth(s);
   const waterUnit = feet ? L.in : zh ? '毫米' : 'mm';
