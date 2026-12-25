@@ -20,7 +20,7 @@ export const USUAL: Record<Distance, number> = { '5k': 30 * 60, '10k': 62 * 60, 
 export const RACE_REACH = 14;
 /** Furthest race date offered, in days: past the ensembles it's the past years' weather alone. */
 export const RACE_HORIZON = 365;
-const YEARS = 20;
+export const YEARS = 20;
 
 export interface Race {
   /** local start time, "08:00" */
@@ -173,6 +173,29 @@ function archive(url: string): Promise<any> {
 
 const VARS = 'temperature_2m,dew_point_2m,wind_speed_10m,precipitation';
 
+/** One past year: its seven races, and the hours around them. */
+interface Year {
+  year: number;
+  runs: Run[];
+  hourly: { t: number[]; wet: number }[];
+}
+
+/** The past years so far, put together. */
+function together(years: Year[]): NonNullable<RaceData['past']> {
+  const sorted = years.filter((y) => y.runs.length).sort((a, b) => a.year - b.year);
+  return {
+    ...side(sorted.flatMap((y) => y.runs)),
+    hourly: sorted[0].hourly.map((_, i) => {
+      const t = sorted.flatMap((y) => y.hourly[i].t);
+      return { temp: spread(t), rain: Math.round((100 * sorted.reduce((a, y) => a + y.hourly[i].wet, 0)) / Math.max(1, t.length)) };
+    }),
+    years: sorted.map((y) => {
+      const t = spread(y.runs.map((r) => r.t));
+      return { year: y.year, lo: Math.min(...y.runs.map((r) => r.t)), mid: t.p50, hi: Math.max(...y.runs.map((r) => r.t)), score: side(y.runs).score.p50 };
+    }),
+  };
+}
+
 /** Build a card for a race. `onUpdate` gets the forecast first (if the day is within reach), then the past years. */
 export async function loadRace(place: Place, date: string, race: Race, onUpdate: (d: RaceData) => void, now = Date.now(), visitorToday = localToday()): Promise<RaceData> {
   const q = `latitude=${place.lat}&longitude=${place.lon}&timezone=auto`;
@@ -186,10 +209,11 @@ export async function loadRace(place: Place, date: string, race: Race, onUpdate:
   const windows = Array.from({ length: YEARS }, (_, i) => ({ year: last - i, ...windowFor(last - i, md) }));
   // a day either side of the week: the archive's clock can be an hour off ours, and races can start at midnight
   const ask = (w: (typeof windows)[number]) => archive(`${ARCHIVE}?${q}&models=era5&hourly=${VARS}&start_date=${addDays(w.start, -1)}&end_date=${addDays(w.end, 1)}`);
-  const pastAnswers = Promise.all(windows.map(ask));
+  const pastAnswers = windows.map(ask) as Promise<Answer | null>[];
 
   const js: (Answer | null)[] = await Promise.all(ens.map((m) => ensemble(q, m, 15, VARS)));
-  const zone = js.find((j) => j?.hourly?.time?.length) ?? ((await pastAnswers).find((j) => j?.hourly) as Answer | undefined);
+  // the place's clock, from an ensemble or else whichever past year answers first
+  const zone = js.find((j) => j?.hourly?.time?.length) ?? (await Promise.any(pastAnswers.map((p) => p.then((j) => (j?.hourly ? j : Promise.reject())))).catch(() => null));
   if (!zone) throw new Error('weather');
   const clock = clockFor(zone.timezone, zone.utc_offset_seconds);
   const today = clock.local(now).slice(0, 10);
@@ -230,46 +254,46 @@ export async function loadRace(place: Place, date: string, race: Race, onUpdate:
   };
   if (models.length) onUpdate({ ...data });
 
-  // --- the same hours of the same week, year by year ---
-  const answers = (await pastAnswers).map((j, i) => ({ j: j as Answer | null, w: windows[i] })).filter((x) => x.j?.hourly);
-  if (answers.length < YEARS * 0.6) {
+  // --- the same hours of the same week, year by year. The archive can take half a minute over 20 of them, so the card
+  // shows what it has after every five ---
+  const years: Year[] = [];
+  await Promise.all(
+    pastAnswers.map(async (answer, i) => {
+      const j = await answer;
+      if (!j?.hourly) return;
+      const w = windows[i];
+      const at = hourIndex(j);
+      const [c] = membersOf(j.hourly);
+      const y: Year = { year: w.year, runs: [], hourly: hours.map(() => ({ t: [], wet: 0 })) };
+      for (let day = w.start; day <= w.end; day = addDays(day, 1)) {
+        const then = raceTimes(clock, day, race);
+        const r = runOf(c, at, then.from, then.to);
+        if (!r) continue;
+        y.runs.push(r);
+        y.hourly.forEach((h, n) => {
+          const k = at.get(then.hours[n]);
+          const t = k == null ? null : c.temperature_2m[k];
+          if (!num(t)) return;
+          h.t.push(t);
+          if ((c.precipitation[k! + 1] ?? 0) >= RAIN_MM) h.wet++;
+        });
+      }
+      if (!y.runs.length) return;
+      years.push(y);
+      if (years.length % 5 === 0 && years.length < YEARS) {
+        data.past = together(years);
+        onUpdate({ ...data });
+      }
+    }),
+  );
+  if (years.length < YEARS * 0.6) {
+    data.past = null;
     data.pastStatus = 'failed';
     if (!models.length) throw new Error('weather');
-    onUpdate({ ...data });
-    return data;
+  } else {
+    data.past = together(years);
+    data.pastStatus = 'ok';
   }
-  const runs: Run[] = [];
-  const years: NonNullable<RaceData['past']>['years'] = [];
-  const byHour = hours.map(() => ({ t: [] as number[], wet: 0, n: 0 }));
-  for (const { j, w } of answers) {
-    const at = hourIndex(j!);
-    const [c] = membersOf(j!.hourly);
-    const mine: Run[] = [];
-    for (let day = w.start; day <= w.end; day = addDays(day, 1)) {
-      const then = raceTimes(clock, day, race);
-      const r = runOf(c, at, then.from, then.to);
-      if (!r) continue;
-      mine.push(r);
-      byHour.forEach((h, i) => {
-        const k = at.get(then.hours[i]);
-        const t = k == null ? null : c.temperature_2m[k];
-        if (!num(t)) return;
-        h.t.push(t);
-        h.n++;
-        if ((c.precipitation[k! + 1] ?? 0) >= RAIN_MM) h.wet++;
-      });
-    }
-    if (!mine.length) continue;
-    runs.push(...mine);
-    const t = mine.map((r) => r.t).sort((a, b) => a - b);
-    years.push({ year: w.year, lo: t[0], mid: spread(t).p50, hi: t.at(-1)!, score: side(mine).score.p50 });
-  }
-  data.past = {
-    ...side(runs),
-    hourly: byHour.map((h) => ({ temp: spread(h.t), rain: Math.round((100 * h.wet) / Math.max(1, h.n)) })),
-    years: years.sort((a, b) => a.year - b.year),
-  };
-  data.pastStatus = 'ok';
   onUpdate({ ...data });
   return data;
 }

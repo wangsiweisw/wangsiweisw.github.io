@@ -232,7 +232,8 @@ export function renderBack(d: BackData, lang: Lang, units: Units, measure: Measu
         text(x, s.y + 17, name, 11, { weight: 700, fill: real ? C.accent : C.fg });
         days.forEach((v, i) => {
           const cx = x + LAB + cw * i;
-          const none = !v || v.p < 0.1;
+          // too little to show in the reader's unit is nothing
+          const none = !v || v.p < (feet ? 0.127 : 0.1);
           const shade = v ? Math.min(10, Math.round(Math.sqrt(v.p / 40) * 10)) : 0;
           out.push(`<rect x="${r1(cx + 1)}" y="${r1(s.y)}" width="${r1(cw - 2)}" height="26" rx="4" fill="${!v ? C.empty : none ? C.zero : RAMP[shade]}"/>`);
           const label = !v ? '–' : none ? '0' : cw < 27 && feet ? (v.p / 25.4).toFixed(1) : water(v.p);

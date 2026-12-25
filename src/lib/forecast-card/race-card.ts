@@ -5,7 +5,7 @@ import { KM_PER_MILE, formatDuration, formatPace } from '../weather/units';
 import { clockFor } from './clock';
 import { C, INNER, LAB, RAMP, Sheet, r1, type Drawn, type Fonts, type Measure, type Units } from './draw';
 import type { Lang } from './fetch';
-import { DISTANCES, RACE_REACH, type Distance, type RaceData, type Side } from './race';
+import { DISTANCES, RACE_REACH, YEARS, type Distance, type RaceData, type Side } from './race';
 import { daysBetween } from './stats';
 import { T as W, dayLabel, disagreement, md } from './text';
 
@@ -44,7 +44,7 @@ const T = {
     years: 'The same hours in past years',
     yearsSub: 'Each bar is one year: the coolest to the warmest of the seven days around race day, with a dot at the middle.',
     now: 'This time',
-    loading: 'Loading past years…',
+    loading: (n: number) => (n ? `Loading past years: ${n} of ${YEARS} so far…` : 'Loading past years…'),
     failed: "Couldn't load past years just now.",
     foot: 'Data: Open-Meteo (ECMWF AIFS & IFS, 51 members each; NOAA GEFS, 31). Past years: ERA5 reanalysis. Pace: Mark Hadley’s temperature and dew point table, for continuous runs; a rule of thumb, not medical advice. Hills and shade aren’t counted.',
   },
@@ -81,7 +81,7 @@ const T = {
     years: '往年同一时段的气温',
     yearsSub: '每根是一年：比赛日前后各三天里最凉到最热的，圆点是中位数。',
     now: '这次',
-    loading: '正在加载往年数据…',
+    loading: (n: number) => (n ? `正在加载往年数据：${YEARS} 年里已有 ${n} 年…` : '正在加载往年数据…'),
     failed: '往年数据暂时没拿到。',
     foot: '数据：Open-Meteo（ECMWF AIFS 和 IFS 各 51 个成员，NOAA GEFS 31 个）。往年：ERA5 再分析。配速调整用 Mark Hadley 的气温加露点表，适用于连续跑，只是经验值，不是医疗建议。没有考虑坡度和树荫。',
   },
@@ -146,7 +146,7 @@ export function renderRace(d: RaceData, lang: Lang, units: Units, measure: Measu
 
   // --- tiles ---
   const P = d.past;
-  panel(`${dayLabel(d.date, lang)} · ${start}`, d.pastStatus === 'loading' ? L.loading : d.pastStatus === 'failed' ? L.failed : null, (x) =>
+  panel(`${dayLabel(d.date, lang)} · ${start}`, d.pastStatus === 'loading' ? L.loading(P?.years.length ?? 0) : d.pastStatus === 'failed' ? L.failed : null, (x) =>
     s.tiles(x, [
       [L.tiles.t0, whole(t0), `°${units}`, P ? (usual ? L.range(degs(P.t0)) : L.usual(deg(P.t0.p50))) : ''],
       [L.tiles.t1, whole(t1), `°${units}`, P ? (usual ? L.range(degs(P.t1)) : L.usual(deg(P.t1.p50))) : ''],
