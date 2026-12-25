@@ -210,6 +210,13 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
   - Scored on the same-season windows only. In Seattle the rate is 64% for late Oct–mid Jan against 55% for Nov–Apr, so a whole-year or whole-winter base would mislead.
   - Past 7 days: say plainly it can't be back-tested (the archive stores leads of 1–7 days only) and compare with climatology instead.
   - Footer: sources, the ERA5 caveat (≈25 km grid, not a station), Open-Meteo attribution.
+- **Kinds of card** (chips above the dates; `mode=` in a link). Each kind has a loader that fetches data, and a painter `(lang, units, measure, fonts) → { svg, height }` drawn on the shared `Sheet` in `draw.ts`. `CARDS` in `ForecastCard.astro` lists them with their date limits.
+  - **Weather** (default): everything above. `fetch.ts`, `render.ts`, `text.ts`.
+  - **Night sky** (`mode=sky`; `sky.ts`, `sky-card.ts`): one night, from tonight to 13 days out.
+    - Clear means at most 30% of the sky covered. A member's night is clear if at least half of its dark hours (Sun 12° down) are. The three ensembles count alike; the usual odds come from ERA5's hourly cloud, 20 years, counted the same way.
+    - Panels: which night of ten, hour by hour, and cloud by layer from each model's main run (thin high cloud lets bright stars through, low cloud doesn't).
+    - The Sun, the Moon and meteor showers are computed in `src/scripts/astro.ts` and `showers.ts` (peaks from the IMO calendar's solar longitudes, so no yearly update). Checked against timeanddate.com and the IMO.
+    - Times go by the place's time zone (`clock.ts`): Open-Meteo writes a whole answer with one UTC offset, even across a clock change.
 - **Language:** English by default, with a 中文 toggle on the card. The rest of the site stays English.
 - **Export:** the card is one SVG, used on the page and for "Save image", so the two always match. Text is wrapped with canvas `measureText`.
   - To save, the site's fonts are inlined as data URIs, then the SVG is drawn to a canvas at 3× and saved as a PNG. No new dependency.
@@ -217,7 +224,7 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
 - **Not in v1:**
   - Per-location link previews. These need a Cloudflare Worker, about $5/mo for image rendering.
   - Verdicts written by an LLM.
-  - Activity modes, e.g. skiing (wet-bulb snowmaking hours) or hiking.
+  - More kinds of card, e.g. skiing (wet-bulb snowmaking hours) or hiking.
   - Saving cards on a server.
 - **Done when:** a card for any searched place renders in under 3 s on a phone, the PNG matches the on-screen card, both languages work, and `pnpm astro check && pnpm build` pass.
 

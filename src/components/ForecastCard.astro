@@ -44,7 +44,7 @@
   type Painter = (lang: Lang, units: Units, measure: Measure, fonts: Fonts) => Drawn;
 
   // before dawn, "tonight" is still the night that began yesterday evening
-  const tonight = () => addDays(localToday(), new Date().getHours() < 6 ? -1 : 0);
+  const tonight = () => addDays(localToday(), new Date().getHours() < 7 ? -1 : 0);
 
   const CARDS: Record<
     Mode,
@@ -68,7 +68,8 @@
     },
     sky: {
       range: false,
-      first: tonight,
+      // a night that's still on at the place may be yesterday's or tomorrow's here; loading moves past ones that are over
+      first: () => addDays(localToday(), -1),
       last: () => addDays(localToday(), SKY_HORIZON),
       start: tonight,
       load: (place, night, _, show) => loadSky(place, night, (d) => show((...a) => renderSky(d, ...a), d.night.date, d.night.date)),
@@ -212,7 +213,7 @@
     }
 
     /** Dates inside what this kind of card can show, at most MAX_RANGE of them. */
-    setDates(from: string, to: string, moved: 'from' | 'to') {
+    setDates(from: string, to: string, moved: 'from' | 'to', quiet = false) {
       const { range, first, last } = CARDS[this.mode];
       const [min, max] = [first(), last()];
       const clamp = (v: string) => (v < min ? min : v > max ? max : v);
@@ -227,9 +228,9 @@
         else from = addDays(to, -(MAX_RANGE - 1));
         clamped = true;
       }
-      // say when a range was cut short; clear that only once the dates really change
+      // say when a range was cut short; clear that once the visitor really changes the dates
       if (clamped) this.note(UI[this.lang].tooLong);
-      else if (from !== this.from || to !== this.to) this.note('');
+      else if (!quiet && (from !== this.from || to !== this.to)) this.note('');
       const [fromIn, toIn] = [this.input('from'), this.input('to')];
       fromIn.min = min;
       fromIn.max = max;
@@ -279,7 +280,7 @@
         await CARDS[this.mode].load(this.place, this.from, this.to, (paint, from, to) => {
           if (token !== this.token) return;
           // a place already into tomorrow moves "today" forward: keep the date boxes in step
-          if (from !== this.from || to !== this.to) this.setDates(from, to, 'from');
+          if (from !== this.from || to !== this.to) this.setDates(from, to, 'from', true);
           this.paint = paint;
           this.draw();
         });

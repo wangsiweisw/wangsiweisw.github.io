@@ -1,4 +1,5 @@
 // The night-sky card: wording (English and Chinese) and drawing, on the shared sheet from draw.ts.
+import { clockFor } from './clock';
 import type { Lang } from './fetch';
 import { C, INNER, LAB, Sheet, r1, type Drawn, type Fonts, type Measure, type Units } from './draw';
 import { CLEAR, type SkyData } from './sky';
@@ -56,7 +57,7 @@ const T = {
     noDark: '整夜不黑',
     na: '预报还到不了',
     odds: (p: number) =>
-      p >= 95 ? '几乎肯定是晴空' : p <= 5 ? '几乎肯定被云盖住' : `${p >= 75 ? '很有希望' : p >= 50 ? '值得一试' : p >= 25 ? '机会不大' : '多半被云盖住'}，大约${Math.round(p / 10) >= 10 ? '九成以上' : `${ZH_NUM[Math.max(1, Math.round(p / 10))]}成`}把握是晴空`,
+      p >= 95 ? '几乎肯定是晴空' : p <= 5 ? '几乎肯定被云盖住' : `${p >= 75 ? '很有希望' : p >= 50 ? '值得一试' : p >= 25 ? '机会不大' : '多半被云盖住'}，大约${ZH_NUM[Math.max(1, Math.round(p / 10))]}成把握是晴空`,
     best: (a: string, b: string) => `最佳 ${a}–${b}`,
     models: (list: string) => `那几个小时是晴空的成员比例：${list}。`,
     layers: { low: '有云的话主要是低云，会全部挡住。', mid: '有云的话主要是中云，多半会挡住星星。', high: '有云的话主要是薄薄的高云，亮星和亮流星还能透出来。' },
@@ -88,7 +89,7 @@ const T = {
     loading: '正在加载分层云量…',
     failed: '分层云量暂时没拿到。',
     shower: {
-      text: (name: string, peak: string, zhr: number) => `${name}在当地时间 ${peak} 前后极大。理想的黑天、辐射点在头顶时，每小时约 ${zhr} 颗，实际看到的通常少很多。`,
+      text: (name: string, peak: string, zhr: number) => `${name}在当地时间 ${peak}前后极大。理想的黑天、辐射点在头顶时，每小时约 ${zhr} 颗，实际看到的通常少很多。`,
       sharp: '高峰只有几个小时。',
       radiant: (t: string, alt: number) => `辐射点 ${t} 前后升到最高（${alt}°），越高看到的越多。`,
       low: '辐射点在这里几乎升不起来，看不到多少。',
@@ -125,16 +126,17 @@ export function renderSky(d: SkyData, lang: Lang, units: Units, measure: Measure
   const { out, text, para, panel, zh } = s;
   const { night, best } = d;
 
-  /** "22:00" / "10 pm"; minutes only when they matter */
-  const clock = (iso: string) => {
+  const there = clockFor(d.tz, d.offset);
+  /** "22:00" / "10 pm" at the place; minutes only when they matter */
+  const clock = (ms: number) => {
+    const iso = there.local(ms);
     const [h, m] = [Number(iso.slice(11, 13)), iso.slice(14, 16)];
     return zh ? `${iso.slice(11, 13)}:${m}` : `${h % 12 || 12}${m === '00' ? '' : `:${m}`} ${h < 12 ? 'am' : 'pm'}`;
   };
-  const local = (ms: number) => new Date(ms + d.offset).toISOString().slice(0, 16);
   const speed = (kmh: number) => (units === 'F' ? `${Math.round(kmh / 1.609344)} mph` : `${Math.round(kmh)} km/h`);
   const lit = Math.round(night.lit * 100);
-  const inBest = (time: string) => !!best && time >= best.from && time < best.to;
-  const idx = night.hours.map((h, i) => (inBest(h.time) ? i : -1)).filter((i) => i >= 0);
+  const inBest = (ms: number) => !!best && ms >= best.from && ms < best.to;
+  const idx = night.hours.map((h, i) => (inBest(h.ms) ? i : -1)).filter((i) => i >= 0);
   const mean = (v: (number | null)[]) => {
     const ok = idx.map((i) => v[i]).filter((x): x is number => x != null);
     return ok.length ? ok.reduce((a, b) => a + b, 0) / ok.length : null;
@@ -146,7 +148,7 @@ export function renderSky(d: SkyData, lang: Lang, units: Units, measure: Measure
   const headline = !night.dark.length ? [`${when}${colon}${L.noDark}`] : !best ? [`${when}${colon}${L.na}`] : [`${when}${colon}${L.odds(best.p)}`, L.best(clock(best.from), clock(best.to))];
   const lede: string[] = [];
   const then = d.models.map((m) => {
-    const v = idx.map((i) => m.byHour[night.hours[i].time]).filter((x) => x != null);
+    const v = idx.map((i) => m.byHour[night.hours[i].ms]).filter((x) => x != null);
     return { name: m.name, p: v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null };
   });
   const known = then.filter((x): x is { name: string; p: number } => x.p != null);
@@ -179,13 +181,13 @@ export function renderSky(d: SkyData, lang: Lang, units: Units, measure: Measure
   if (best) {
     const [t, td, w] = d.air ? [mean(d.air.temp), mean(d.air.dew), mean(d.air.wind)] : [null, null, null];
     const { rise, set } = d.moon;
-    const moonNote = [rise != null && L.rise(clock(local(rise))), set != null && L.set(clock(local(set)))].filter(Boolean).join(zh ? '，' : ', ') || (night.moonUp > 0.5 ? L.allNight : L.never);
+    const moonNote = [rise != null && L.rise(clock(rise)), set != null && L.set(clock(set))].filter(Boolean).join(zh ? '，' : ', ') || (night.moonUp > 0.5 ? L.allNight : L.never);
     const [a, b] = [clock(best.from), clock(best.to)];
     const short = (x: string) => (zh ? x.slice(0, 2) : x.split(' ')[0]);
     panel(when, null, (x) =>
       s.tiles(x, [
         [L.tiles.p, `${best.p}`, '%', d.normal == null ? '' : L.normal(d.normal)],
-        [L.tiles.best, `${short(a)}–${short(b)}`, zh ? '点' : b.split(' ')[1], L.dark(clock(night.dark[0].time), clock(new Date(Date.parse(`${night.dark.at(-1)!.time}:00Z`) + 3600_000).toISOString()))],
+        [L.tiles.best, `${short(a)}–${short(b)}`, zh ? '点' : b.split(' ')[1], L.dark(clock(night.dark[0].ms), clock(night.dark.at(-1)!.ms + 3600_000))],
         [L.tiles.moon, `${lit}`, '%', moonNote],
         [L.tiles.air, t == null ? '–' : `${Math.round(s.temp(t))}`, t == null ? '' : `°${units}`, w == null || td == null ? '' : L.air(speed(w), s.deg(td))],
       ]),
@@ -195,10 +197,11 @@ export function renderSky(d: SkyData, lang: Lang, units: Units, measure: Measure
   // --- a meteor shower, if one peaks about now ---
   if (d.shower && night.dark.length) {
     const { shower, peak, best: high, alt } = d.shower;
-    const p = local(peak);
-    const words = [L.shower.text(shower.name[lang], `${dayLabel(p.slice(0, 10), lang)} ${clock(p.slice(0, 14) + (Number(p.slice(14, 16)) < 30 ? '00' : '30'))}`, shower.zhr)];
+    // the sum behind it is good to an hour or so
+    const p = Math.round(peak / 3600_000) * 3600_000;
+    const words = [L.shower.text(shower.name[lang], `${dayLabel(there.local(p).slice(0, 10), lang)}${zh ? '' : ' '}${clock(p)}`, shower.zhr)];
     if (shower.sharp) words.push(L.shower.sharp);
-    words.push(high && alt >= 12 ? L.shower.radiant(clock(high.time), Math.round(alt)) : L.shower.low);
+    words.push(high && alt >= 12 ? L.shower.radiant(clock(high.ms), Math.round(alt)) : L.shower.low);
     panel(shower.name[lang], null, (x) => para(x, words.join(zh ? '' : ' '), 12, 19, INNER));
   }
 
@@ -249,8 +252,8 @@ export function renderSky(d: SkyData, lang: Lang, units: Units, measure: Measure
     const every = night.hours.length > 13 ? 2 : 1;
     night.hours.forEach((h, i) => {
       if (i % every) return;
-      const n = Number(h.time.slice(11, 13));
-      text(x + LAB + cw * (i + 0.5), s.y + 10, zh ? `${n}` : `${n % 12 || 12}${n < 12 ? 'a' : 'p'}`, 9, { anchor: 'middle', fill: inBest(h.time) ? C.accent : C.muted, weight: inBest(h.time) ? 700 : 400 });
+      const n = Number(there.local(h.ms).slice(11, 13));
+      text(x + LAB + cw * (i + 0.5), s.y + 10, zh ? `${n}` : `${n % 12 || 12}${n < 12 ? 'a' : 'p'}`, 9, { anchor: 'middle', fill: inBest(h.ms) ? C.accent : C.muted, weight: inBest(h.ms) ? 700 : 400 });
     });
     s.y += 16;
   };
@@ -271,7 +274,7 @@ export function renderSky(d: SkyData, lang: Lang, units: Units, measure: Measure
       for (const m of d.models) {
         label(x, 26, m.name);
         night.hours.forEach((h, i) => {
-          const v = m.byHour[h.time];
+          const v = m.byHour[h.ms];
           cell(x + LAB + cw * i, cw, 26, v == null ? C.empty : shade(v / 100), v == null ? '–' : `${v}`, v == null ? C.muted : ink(v / 100), 9);
         });
         s.y += 28;

@@ -1,25 +1,33 @@
-// The card's own data code against the real Open-Meteo, on pull requests only (or with LIVE=1). It reports what came
+// The cards' own data code against the real Open-Meteo, on pull requests only (or with LIVE=1). It reports what came
 // back and never fails the build: GitHub's shared addresses sometimes have no free quota left.
 import { describe, expect, it } from 'vitest';
 import { addDays, loadCard, localToday } from './fetch';
+import { loadSky } from './sky';
 
 const live = process.env.GITHUB_EVENT_NAME === 'pull_request' || !!process.env.LIVE;
+const place = { name: 'Yosemite Valley', lat: 37.741, lon: -119.578 };
 
-describe.runIf(live)('against the real Open-Meteo', () => {
+/** Run one loader and say in a line what it got. */
+const report = (name: string, load: () => Promise<string>) =>
   it(
-    'fills a whole card',
+    name,
     async () => {
-      const today = localToday();
-      const place = { name: 'Yosemite Valley', lat: 37.741, lon: -119.578 };
       const t0 = Date.now();
-      const d = await loadCard(place, addDays(today, 1), addDays(today, 2), () => {}).catch(() => null);
-      console.log(
-        d
-          ? `models ${d.models.map((m) => m.name).join(', ')}; missing ${d.missing.join(', ') || 'none'}; normals ${d.climStatus}; past scores ${d.scoresStatus}; ${Date.now() - t0} ms`
-          : 'no forecast: the service had no quota left for this address',
-      );
-      expect(true).toBe(true);
+      const got = await load().catch(() => 'no forecast: the service had no quota left for this address');
+      console.log(`${name}: ${got}; ${Date.now() - t0} ms`);
+      expect(got).toBeTruthy();
     },
     300_000,
   );
+
+describe.runIf(live)('against the real Open-Meteo', () => {
+  const today = localToday();
+  report('weather card', async () => {
+    const d = await loadCard(place, addDays(today, 1), addDays(today, 2), () => {});
+    return `models ${d.models.map((m) => m.name).join(', ')}; missing ${d.missing.join(', ') || 'none'}; normals ${d.climStatus}; past scores ${d.scoresStatus}`;
+  });
+  report('night-sky card', async () => {
+    const d = await loadSky(place, addDays(today, 3), () => {});
+    return `models ${d.models.map((m) => `${m.name} ${m.byNight[d.night.date]}%`).join(', ')}; missing ${d.missing.join(', ') || 'none'}; cloud layers from ${d.runs?.map((r) => r.name).join(', ') ?? d.runsStatus}; usual ${d.normal}%`;
+  });
 });
