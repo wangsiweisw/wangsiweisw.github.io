@@ -17,7 +17,8 @@ export const nav: NavItem[] = [
   { href: '/photos', label: 'Photography', live: albums.length > 0 },
   { href: '/coffee', label: 'Coffee', live: pours.length > 0 },
   { href: '/running', label: 'Running', live: true },
-  { href: '/blog', label: 'Blog', live: true },
+  // Flip to live only when the owner says a post can be published (drafts are excluded from production).
+  { href: '/blog', label: 'Blog', live: false },
 ];
 
 export const visibleNav = nav.filter((item) => item.live || import.meta.env.DEV);
