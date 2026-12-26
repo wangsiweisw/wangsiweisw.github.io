@@ -262,7 +262,7 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
 | 5 | ✅ Running page from a manual Strava export (no API, no cron) | Done |
 | 6 | Photo map view, home teasers (✅ Dec 2026), OG images, Lighthouse pass | All targets in §4 met |
 | 7 | ✅ Forecast card on `/forecast` (§5.8): any place or date → forecast + local accuracy, PNG export, EN/中文 | Done-when list in §5.8 met |
-| 8 | ✅ Dec 2026: night-sky, race-day and look-back cards, rain or snow by elevation, every map layer for any place, first blog post | Live, and checked in CI against real data |
+| 8 | ✅ Dec 2026: night-sky, race-day and look-back cards, rain or snow by elevation, every map layer for any place | Live, and checked in CI against real data |
 
 ## 8. Working rules for Claude Code
 
@@ -284,5 +284,5 @@ A short, playful page in the site's voice (e.g. "Forecast: 100% chance of a wron
 - [x] Positioning line
 - [x] Bio
 - [ ] Real `resume.yaml` content (currently sample; set `sample: false`)
-- [x] Publish the first blog post (Dec 2026: connecting Xiaohongshu to Claude, in English and Chinese)
+- [ ] Publish the first blog post: "Connecting Xiaohongshu to Claude" (English and Chinese) is written but stays `draft: true` until the owner approves it by name. Then: remove `draft`, flip Blog `live` in `src/data/nav.ts`, drop the `/blog` sitemap filter, run `pnpm og:cards`
 - [ ] Pick photos and coffee shots; fill in `meta.yaml`
